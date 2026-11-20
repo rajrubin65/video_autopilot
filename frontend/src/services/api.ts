@@ -28,6 +28,12 @@ export const api = {
     return fetchJSON<Trend[]>(`/trends${query ? `?${query}` : ''}`);
   },
   getTrendById: (id: string) => fetchJSON<Trend>(`/trends/${id}`),
+  syncLiveTrends: (query?: string, limit?: number) => {
+    const params = new URLSearchParams();
+    if (query) params.append('query', query);
+    if (limit) params.append('limit', limit.toString());
+    return fetchJSON<Trend[]>(`/trends/sync-live?${params.toString()}`, { method: 'POST' });
+  },
   analyzeTrend: (id: string) => fetchJSON<TrendAnalysis>(`/trends/${id}/analyze`, { method: 'POST' }),
   importTrendUrl: (data: { url: string; platform?: string; category?: string; region?: string }) =>
     fetchJSON<Trend>(`/trends/import-url`, { method: 'POST', body: JSON.stringify(data) }),
@@ -80,4 +86,8 @@ export const api = {
   // Characters & Assets
   getCharacters: () => fetchJSON<any[]>(`/assets/characters`),
   getVoices: () => fetchJSON<any[]>(`/assets/voices`),
+
+  // Content Ideas
+  getIdeas: () => fetchJSON<any[]>(`/ideas`),
+  generateIdeasFromTrends: () => fetchJSON<any[]>(`/ideas/generate-from-trends`, { method: 'POST' }),
 };

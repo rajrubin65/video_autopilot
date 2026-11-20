@@ -1,5 +1,5 @@
 from typing import List, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -10,7 +10,7 @@ from app.services.trend_service import trend_service
 router = APIRouter()
 
 @router.get("", response_model=List[TrendResponse])
-def get_trends(
+async def get_trends(
     category: Optional[str] = None,
     platform: Optional[str] = None,
     format: Optional[str] = None,
@@ -19,7 +19,12 @@ def get_trends(
     sort_by: str = Query("trend_score", pattern="^(trend_score|view_count|velocity_score|published_at)$"),
     db: Session = Depends(get_db)
 ):
-    query = db.query(Trend)
+    query = db.query(Trend).filter(Trend.is_mock == False)
+
+    # If no live trends yet, sync live in real-time immediately
+    if query.count() == 0:
+        await trend_service.sync_live_youtube_trends(db)
+        query = db.query(Trend).filter(Trend.is_mock == False)
 
     if category and category != "All":
         query = query.filter(Trend.category == category)
@@ -30,7 +35,7 @@ def get_trends(
     if region and region != "All":
         query = query.filter(Trend.region == region)
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     if date_preset == "24h":
         query = query.filter(Trend.published_at >= now - timedelta(hours=24))
     elif date_preset == "7d":
@@ -47,8 +52,18 @@ def get_trends(
     elif sort_by == "published_at":
         query = query.order_by(Trend.published_at.desc())
 
-    trends = query.limit(100).all()
-    return trends
+    return query.limit(100).all()
+
+@router.post("/sync-live", response_model=List[TrendResponse])
+async def sync_live_trends(
+    query: Optional[str] = None,
+    limit: int = 15,
+    db: Session = Depends(get_db)
+):
+    """
+    Fetches the newest real-time trending videos directly from YouTube.
+    """
+    return await trend_service.sync_live_youtube_trends(db, query=query, limit=limit)
 
 @router.get("/{trend_id}", response_model=TrendResponse)
 def get_trend_by_id(trend_id: str, db: Session = Depends(get_db)):
@@ -68,35 +83,56 @@ async def analyze_trend_endpoint(trend_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 
 @router.post("/import-url", response_model=TrendResponse)
-def import_trend_url(req: TrendImportRequest, db: Session = Depends(get_db)):
-    # Create manual imported trend
+async def import_trend_url(req: TrendImportRequest, db: Session = Depends(get_db)):
+    """
+    Extracts real-time live data from any YouTube URL and persists it.
+    """
+    try:
+        meta = trend_service.extract_real_video_metadata(req.url)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not extract live metadata from URL: {str(e)}")
+
     source = db.query(TrendSource).filter(TrendSource.source_type == "URL_IMPORT").first()
     if not source:
-        source = TrendSource(name="Manual URL Import", source_type="URL_IMPORT", is_active=True)
+        source = TrendSource(name="Manual Live URL Import", source_type="URL_IMPORT", is_active=True)
         db.add(source)
         db.flush()
 
-    # Extract or synthesize realistic metadata from imported URL
+    # Check if already imported
+    existing = db.query(Trend).filter(Trend.url == meta["url"]).first()
+    if existing:
+        return existing
+
+    pub_date = meta["published_at"]
+    trend_score = trend_service.calculate_trend_score(meta["view_count"], meta["like_count"], meta["comment_count"], pub_date)
+    
+    now = datetime.now(timezone.utc)
+    hours_elapsed = max(0.5, (now - pub_date).total_seconds() / 3600.0)
+    velocity = round(meta["view_count"] / hours_elapsed, 1)
+
     trend = Trend(
         source_id=source.id,
-        platform=req.platform,
-        format="Long-form" if "shorts" not in req.url.lower() and "reel" not in req.url.lower() else "Shorts",
-        title=f"Imported Video: {req.url.split('/')[-1][:30]}",
-        channel_title="Imported Creator Channel",
-        url=req.url,
-        thumbnail_url="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80",
-        duration="10:00",
-        duration_seconds=600,
-        published_at=datetime.utcnow() - timedelta(days=2),
-        view_count=150000,
-        like_count=12000,
-        comment_count=850,
-        engagement_rate=8.5,
-        trend_score=78.4,
-        velocity_score=3125.0,
+        external_id=meta["external_id"],
+        platform="YouTube",
+        format=meta["format"],
+        title=meta["title"],
+        channel_title=meta["channel_title"],
+        channel_external_id=meta["channel_external_id"],
+        url=meta["url"],
+        thumbnail_url=meta["thumbnail_url"],
+        duration=meta["duration"],
+        duration_seconds=meta["duration_seconds"],
+        published_at=pub_date,
+        view_count=meta["view_count"],
+        like_count=meta["like_count"],
+        comment_count=meta["comment_count"],
+        engagement_rate=round(((meta["like_count"] + meta["comment_count"]) / max(1, meta["view_count"])) * 100, 2),
+        trend_score=trend_score,
+        velocity_score=velocity,
         region=req.region or "US",
-        category=req.category or "Science & Technology",
-        estimated_target_audience="General audience"
+        category=meta.get("category") or req.category or "Science & Technology",
+        estimated_target_audience="General viewers",
+        is_mock=False
     )
     db.add(trend)
     db.commit()

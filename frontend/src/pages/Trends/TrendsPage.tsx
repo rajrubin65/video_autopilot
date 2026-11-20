@@ -28,8 +28,21 @@ export const TrendsPage: React.FC = () => {
   const [showImport, setShowImport] = useState(false);
   const [importUrl, setImportUrl] = useState('');
   const [importing, setImporting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const navigate = useNavigate();
+
+  const handleSyncLive = async () => {
+    setSyncing(true);
+    try {
+      const liveTrends = await api.syncLiveTrends(category !== 'All' ? `trending ${category}` : undefined, 15);
+      setTrends(liveTrends);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const categories = ['All', 'Science & Technology', 'Entertainment', 'Education', 'Howto & Style'];
   const regions = ['All', 'US', 'GB', 'IN', 'DE'];
@@ -113,6 +126,16 @@ export const TrendsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-2">
+          {/* Sync Live YouTube Trends Button */}
+          <button
+            onClick={handleSyncLive}
+            disabled={syncing}
+            className="yt-btn-primary text-xs flex items-center space-x-1.5 shadow"
+          >
+            <Flame className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Fetching Live YouTube...' : 'Sync Live Trends'}</span>
+          </button>
+
           {/* Import URL Button */}
           <button
             onClick={() => setShowImport(true)}

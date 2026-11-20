@@ -8,7 +8,7 @@ from app.core.logging import setup_logging
 from app.core.database import engine, Base, SessionLocal
 from app.api.v1.api import api_router
 from app.api.websockets import ws_manager
-from app.models.entities import Channel
+from app.models.entities import Channel, Trend
 from app.services.trend_service import trend_service
 
 setup_logging()
@@ -41,8 +41,15 @@ async def lifespan(app: FastAPI):
             db.commit()
             logger.info("Created default channel: Apex AI Creator Lab")
 
-        # Seed realistic trends
-        trend_service.seed_initial_trends(db)
+        # Remove legacy mock trends with proper ORM cascade
+        mock_trends = db.query(Trend).filter(Trend.is_mock == True).all()
+        for t in mock_trends:
+            db.delete(t)
+        db.commit()
+        
+        # Ingest live real-time trends if empty
+        if db.query(Trend).count() == 0:
+            await trend_service.sync_live_youtube_trends(db)
     finally:
         db.close()
 

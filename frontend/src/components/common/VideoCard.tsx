@@ -62,6 +62,16 @@ export const VideoCard: React.FC<VideoCardProps> = ({ trend, onAnalyze, viewMode
         </div>
 
         <div className="flex items-center space-x-2 shrink-0">
+          <a
+            href={trend.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="p-1.5 rounded-full hover:bg-[#383838] text-[#AAAAAA] hover:text-white"
+            title="Watch on YouTube"
+          >
+            <ExternalLink className="w-4 h-4" />
+          </a>
           <button
             onClick={() => onAnalyze && onAnalyze(trend)}
             className="px-3 py-1.5 rounded-full bg-[#272727] hover:bg-[#383838] border border-[#3F3F3F] text-xs font-medium text-white transition-colors"
@@ -131,8 +141,17 @@ export const VideoCard: React.FC<VideoCardProps> = ({ trend, onAnalyze, viewMode
         {/* Action Row */}
         <div className="pt-2 border-t border-[#2F2F2F] flex items-center justify-between">
           <div className="flex items-center space-x-2 text-[11px] text-[#717171]">
-            <span className="flex items-center"><ThumbsUp className="w-3 h-3 mr-1" /> {formatNumber(trend.like_count)}</span>
-            <span className="flex items-center"><MessageSquare className="w-3 h-3 mr-1" /> {formatNumber(trend.comment_count)}</span>
+            <a
+              href={trend.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-[#AAAAAA] hover:text-[#FF0000] flex items-center space-x-1"
+              title="Watch on YouTube"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>YouTube</span>
+            </a>
           </div>
 
           <button
