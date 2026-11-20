@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Optional, Dict, Any, List
@@ -7,13 +8,23 @@ from app.models.entities import VideoProject, VideoScene, Script, BackgroundJob
 from app.schemas.all import VideoProjectCreate, PromptRefineRequest, PromptRefineResponse
 from app.services.ai_gateway.router import ai_router
 from app.services.media.processor import media_processor
+from app.core.config import MEDIA_DIR
 
 logger = logging.getLogger("creator_studio.video_service")
 
 class VideoService:
     async def refine_prompt(self, req: PromptRefineRequest) -> PromptRefineResponse:
-        system = "You are a professional cinematic director and prompt engineer. Refine the given video prompt with specific camera movement, lighting, color palette, and motion parameters."
-        prompt = f"Original user prompt: {req.prompt}\nStyle Preset: {req.style_preset}\nAspect Ratio: {req.aspect_ratio}\nMood: {req.mood}\nCamera: {req.camera_movement}"
+        system = (
+            "You are a professional cinematic director and prompt engineer. "
+            "Refine the given video prompt with specific camera movement, lighting, color palette, and motion parameters."
+        )
+        prompt = (
+            f"Original user prompt: {req.prompt}\n"
+            f"Style Preset: {req.style_preset}\n"
+            f"Aspect Ratio: {req.aspect_ratio}\n"
+            f"Mood: {req.mood}\n"
+            f"Camera: {req.camera_movement}"
+        )
 
         resp = await ai_router.route_llm(prompt, system_prompt=system, task="prompt_refinement")
         data = resp.structured_data or {}
@@ -56,7 +67,7 @@ class VideoService:
                 visual_prompt=sc.visual_description or f"Scene {sc.scene_number} illustration of {script.title}",
                 refined_prompt=f"Cinematic photorealistic shot: {sc.visual_description}",
                 subtitle_text=sc.on_screen_text or (sc.narration[:60] if sc.narration else ""),
-                transition=sc.transition,
+                transition=sc.transition or "Cross Dissolve",
                 duration_seconds=sc.estimated_duration_seconds or 5.0,
                 status="PENDING"
             )
@@ -90,22 +101,62 @@ class VideoService:
         db.add(project)
         db.flush()
 
-        # Seed 3 sequential scenes for prompt-to-video workflow
-        scene_prompts = [
-            f"Opening dynamic shot establishing {req.title}. {project.refined_prompt}",
-            f"Detailed core subject interaction and action. {project.refined_prompt}",
-            f"Cinematic closing perspective with dramatic lighting. {project.refined_prompt}"
-        ]
+        # AI Director scene composition via Antigravity CLI / Active Gateway
+        director_prompt = (
+            f"You are an AI Video Director. Create 3 distinct scenes for an automated video with:\n"
+            f"Concept: {project.title}\n"
+            f"Refined Visual Prompt: {project.refined_prompt}\n"
+            f"Style: {project.style_preset}\n"
+            f"Aspect: {project.aspect_ratio}\n"
+            f"Return JSON with an array 'scenes' containing 3 items: 'scene_number', 'narration', 'visual_prompt', 'subtitle_text', 'duration_seconds', 'transition'."
+        )
 
-        for idx, prompt_text in enumerate(scene_prompts, start=1):
+        raw_scenes = []
+        try:
+            director_resp = await ai_router.route_llm(director_prompt, task="scene_decomposition")
+            structured = director_resp.structured_data or {}
+            raw_scenes = structured.get("scenes", [])
+        except Exception as e:
+            logger.warning(f"AI Director scene decomposition fallback: {e}")
+
+        if not raw_scenes or len(raw_scenes) < 3:
+            raw_scenes = [
+                {
+                    "scene_number": 1,
+                    "narration": f"Here is the breakthrough reality behind {project.title}.",
+                    "visual_prompt": f"Opening dynamic establishing shot. {project.refined_prompt}",
+                    "subtitle_text": f"PART 1: {project.title[:30].upper()}",
+                    "duration_seconds": 5.0,
+                    "transition": "Cut"
+                },
+                {
+                    "scene_number": 2,
+                    "narration": f"Examining the core components, the shift becomes immediately apparent.",
+                    "visual_prompt": f"Detailed core subject interaction with dramatic volumetric lighting. {project.refined_prompt}",
+                    "subtitle_text": "SYSTEM ARCHITECTURE",
+                    "duration_seconds": 5.0,
+                    "transition": "Cross Dissolve"
+                },
+                {
+                    "scene_number": 3,
+                    "narration": f"The future of creator studios belongs to autonomous engineering. Subscribe for more.",
+                    "visual_prompt": f"Cinematic closing perspective with high contrast moody studio lighting. {project.refined_prompt}",
+                    "subtitle_text": "APEX CREATOR STUDIO",
+                    "duration_seconds": 5.0,
+                    "transition": "Fade to Black"
+                }
+            ]
+
+        for sc_data in raw_scenes:
             vscene = VideoScene(
                 video_project_id=project.id,
-                scene_number=idx,
-                visual_prompt=prompt_text,
-                refined_prompt=prompt_text,
-                subtitle_text=f"SCENE {idx}: {req.title.upper()}",
-                transition="Cut" if idx == 1 else "Cross Dissolve",
-                duration_seconds=5.0,
+                scene_number=sc_data.get("scene_number", 1),
+                narration=sc_data.get("narration"),
+                visual_prompt=sc_data.get("visual_prompt", project.refined_prompt or project.title),
+                refined_prompt=sc_data.get("visual_prompt", project.refined_prompt or project.title),
+                subtitle_text=sc_data.get("subtitle_text", f"SCENE {sc_data.get('scene_number', 1)}"),
+                transition=sc_data.get("transition", "Cross Dissolve"),
+                duration_seconds=float(sc_data.get("duration_seconds", 5.0)),
                 status="PENDING"
             )
             db.add(vscene)
@@ -121,34 +172,39 @@ class VideoService:
         scene.status = "GENERATING"
         db.commit()
 
-        # 1. Generate image visual
-        img_resp = await ai_router.route_image(scene.visual_prompt, options={"scene_number": scene.scene_number})
-        scene.reference_image_url = img_resp.image_url
+        try:
+            # 1. Generate image visual frame
+            img_resp = await ai_router.route_image(scene.visual_prompt, options={"scene_number": scene.scene_number})
+            scene.reference_image_url = img_resp.image_url
 
-        # 2. Generate voiceover narration if text exists
-        audio_path = None
-        if scene.narration:
-            audio_resp = await ai_router.route_audio(scene.narration)
-            scene.audio_url = audio_resp.audio_url
-            audio_path = audio_resp.file_path
-            scene.duration_seconds = audio_resp.duration_seconds
+            # 2. Generate voiceover narration if text exists
+            audio_path = None
+            if scene.narration:
+                audio_resp = await ai_router.route_audio(scene.narration)
+                scene.audio_url = audio_resp.audio_url
+                audio_path = audio_resp.file_path
+                scene.duration_seconds = audio_resp.duration_seconds
 
-        # 3. Render scene video clip using FFmpeg
-        rendered_clip_path = await media_processor.render_scene_clip(
-            image_path=img_resp.file_path,
-            audio_path=audio_path,
-            duration=scene.duration_seconds,
-            subtitle_text=scene.subtitle_text
-        )
-        
-        # Point generated_video_url to the clip
-        clip_filename = Path(rendered_clip_path).name
-        scene.generated_video_url = f"/storage/media/{clip_filename}"
-        scene.status = "COMPLETED"
-        
-        db.commit()
-        db.refresh(scene)
-        return scene
+            # 3. Render scene video clip using FFmpeg
+            rendered_clip_path = await media_processor.render_scene_clip(
+                image_path=img_resp.file_path,
+                audio_path=audio_path,
+                duration=scene.duration_seconds,
+                subtitle_text=scene.subtitle_text
+            )
+            
+            clip_filename = Path(rendered_clip_path).name
+            scene.generated_video_url = f"/storage/media/{clip_filename}"
+            scene.status = "COMPLETED"
+            
+            db.commit()
+            db.refresh(scene)
+            return scene
+        except Exception as e:
+            logger.error(f"Error generating scene {scene_id}: {e}")
+            scene.status = "FAILED"
+            db.commit()
+            raise
 
     async def render_final_video(self, project_id: str, db: Session) -> VideoProject:
         project = db.query(VideoProject).filter(VideoProject.id == project_id).first()
@@ -158,30 +214,34 @@ class VideoService:
         project.status = "GENERATING"
         db.commit()
 
-        # Ensure all scenes are generated
-        scene_clip_paths = []
-        total_duration = 0.0
+        try:
+            # Ensure all scenes are generated
+            scene_clip_paths = []
+            total_duration = 0.0
 
-        for sc in project.scenes:
-            if sc.status != "COMPLETED" or not sc.generated_video_url:
-                sc = await self.generate_scene_asset(sc.id, db)
+            for sc in project.scenes:
+                if sc.status != "COMPLETED" or not sc.generated_video_url:
+                    sc = await self.generate_scene_asset(sc.id, db)
+                
+                clip_name = sc.generated_video_url.split("/")[-1]
+                clip_disk_path = str(MEDIA_DIR / clip_name)
+                scene_clip_paths.append(clip_disk_path)
+                total_duration += sc.duration_seconds
+
+            # Concatenate and compose master video
+            result = await media_processor.concatenate_scenes(scene_clip_paths, project.title)
             
-            clip_name = sc.generated_video_url.split("/")[-1]
-            clip_full_path = media_processor.ffmpeg_path  # resolve storage
-            from app.core.config import MEDIA_DIR
-            clip_disk_path = str(MEDIA_DIR / clip_name)
-            scene_clip_paths.append(clip_disk_path)
-            total_duration += sc.duration_seconds
+            project.rendered_video_url = result["video_url"]
+            project.thumbnail_url = result["thumbnail_url"]
+            project.total_duration_seconds = total_duration
+            project.status = "READY_FOR_REVIEW"
 
-        # Concatenate and compose master video
-        result = await media_processor.concatenate_scenes(scene_clip_paths, project.title)
-        
-        project.rendered_video_url = result["video_url"]
-        project.thumbnail_url = result["thumbnail_url"]
-        project.total_duration_seconds = total_duration
-        project.status = "READY_FOR_REVIEW"
-
-        db.commit()
-        return db.query(VideoProject).filter(VideoProject.id == project.id).first()
+            db.commit()
+            return db.query(VideoProject).filter(VideoProject.id == project.id).first()
+        except Exception as e:
+            logger.error(f"Error rendering final video for project {project_id}: {e}")
+            project.status = "DRAFT"
+            db.commit()
+            raise
 
 video_service = VideoService()

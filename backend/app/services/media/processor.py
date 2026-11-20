@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import List, Optional, Dict, Any
@@ -14,12 +15,41 @@ class FFmpegMediaProcessor:
     """
     Production-grade FFmpeg wrapper for scene encoding, audio mixing,
     subtitle rendering, and final composition.
+    Uses OS-level threadpool subprocess execution with stdin=DEVNULL and CREATE_NO_WINDOW
+    to guarantee 100% compatibility across all Windows event loop configurations.
     """
     def __init__(self):
         self.ffmpeg_path = shutil.which("ffmpeg") or "ffmpeg"
         self.ffprobe_path = shutil.which("ffprobe") or "ffprobe"
 
-    async def render_scene_clip(self, image_path: str, audio_path: Optional[str] = None, duration: float = 5.0, subtitle_text: Optional[str] = None) -> str:
+    def _run_ffmpeg_sync(self, cmd: List[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+        env = os.environ.copy()
+        creationflags = 0
+        if sys.platform == "win32":
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            env=env,
+            timeout=timeout,
+            creationflags=creationflags
+        )
+
+    async def _run_ffmpeg(self, cmd: List[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
+        return await asyncio.to_thread(self._run_ffmpeg_sync, cmd, timeout)
+
+    async def render_scene_clip(
+        self,
+        image_path: str,
+        audio_path: Optional[str] = None,
+        duration: float = 5.0,
+        subtitle_text: Optional[str] = None
+    ) -> str:
         """
         Converts an image and optional audio track into an MP4 video clip.
         """
@@ -58,15 +88,10 @@ class FFmpegMediaProcessor:
             ]
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await proc.communicate()
-            if proc.returncode != 0:
-                logger.error(f"FFmpeg failed with code {proc.returncode}: {stderr.decode(errors='replace')}")
-                raise RuntimeError(f"FFmpeg scene render error")
+            res = await self._run_ffmpeg(cmd, timeout=45.0)
+            if res.returncode != 0:
+                logger.error(f"FFmpeg failed with code {res.returncode}: {res.stderr}")
+                raise RuntimeError(f"FFmpeg scene render error ({res.returncode}): {res.stderr[:200]}")
             return str(output_path)
         except Exception as e:
             logger.error(f"Failed to render scene clip: {e}")
@@ -102,12 +127,10 @@ class FFmpegMediaProcessor:
         ]
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            await proc.communicate()
+            res = await self._run_ffmpeg(cmd, timeout=60.0)
+            if res.returncode != 0:
+                logger.error(f"FFmpeg concat failed ({res.returncode}): {res.stderr}")
+                raise RuntimeError(f"FFmpeg concat error: {res.stderr[:200]}")
             
             # Clean up temp concat list
             if concat_list_file.exists():
@@ -122,12 +145,7 @@ class FFmpegMediaProcessor:
                 "-q:v", "2",
                 str(output_thumb_path)
             ]
-            thumb_proc = await asyncio.create_subprocess_exec(
-                *thumb_cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            await thumb_proc.communicate()
+            await self._run_ffmpeg(thumb_cmd, timeout=15.0)
 
             return {
                 "video_url": f"/storage/exports/{output_video_filename}",
