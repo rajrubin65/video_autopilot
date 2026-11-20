@@ -19,16 +19,23 @@ export const MainLayout: React.FC = () => {
   }, [setCurrentChannel, setChannels]);
 
   return (
-    <div className="min-h-screen bg-[#0F0F0F] text-[#F1F1F1] flex flex-col">
+    <div className="h-screen w-screen overflow-hidden bg-[#0F0F0F] text-[#F1F1F1] flex flex-col">
+      {/* Fixed YouTube Studio Header */}
       <Header />
-      <div className="flex flex-1 pt-14">
+
+      {/* Main Workspace Area (Fixed height below header: calc(100vh - 3.5rem)) */}
+      <div className="flex flex-1 mt-14 h-[calc(100vh-3.5rem)] overflow-hidden relative">
+        {/* Left Sidebar */}
         <Sidebar />
+
+        {/* Right Main Content Panel with smooth vertical scrolling */}
         <main
-          className={`flex-1 transition-all duration-200 overflow-y-auto p-6 ${
+          id="main-scroll-container"
+          className={`flex-1 h-full overflow-y-auto overflow-x-hidden p-6 transition-all duration-200 ${
             sidebarExpanded ? 'ml-64' : 'ml-[72px]'
           }`}
         >
-          <div className="max-w-7xl mx-auto">
+          <div className="max-w-7xl mx-auto pb-20">
             <Outlet />
           </div>
         </main>

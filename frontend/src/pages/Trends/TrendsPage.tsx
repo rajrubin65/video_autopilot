@@ -276,9 +276,9 @@ export const TrendsPage: React.FC = () => {
       {/* AI Trend Strategy Analysis Modal */}
       {selectedTrend && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#1F1F1F] border border-[#3F3F3F] rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl flex flex-col">
+          <div className="bg-[#1F1F1F] border border-[#3F3F3F] rounded-2xl max-w-2xl w-full max-h-[85vh] shadow-2xl flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="p-5 border-b border-[#333333] flex items-center justify-between sticky top-0 bg-[#1F1F1F] z-10">
+            <div className="p-5 border-b border-[#333333] flex items-center justify-between shrink-0 bg-[#1F1F1F]">
               <div className="flex items-center space-x-2">
                 <div className="w-7 h-7 rounded-lg bg-[#FF0000] flex items-center justify-center text-white">
                   <Sparkles className="w-4 h-4" />
@@ -296,8 +296,8 @@ export const TrendsPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-6 space-y-6">
+            {/* Scrollable Modal Body */}
+            <div className="p-6 space-y-6 overflow-y-auto flex-1">
               {analyzing ? (
                 <div className="py-12 text-center space-y-3">
                   <div className="w-8 h-8 border-2 border-[#FF0000] border-t-transparent rounded-full animate-spin mx-auto" />
@@ -373,8 +373,8 @@ export const TrendsPage: React.FC = () => {
               ) : null}
             </div>
 
-            {/* Modal Sticky Footer with CTA */}
-            <div className="p-4 border-t border-[#333333] sticky bottom-0 bg-[#1F1F1F] flex items-center justify-between">
+            {/* Modal Footer with CTA */}
+            <div className="p-4 border-t border-[#333333] shrink-0 bg-[#1F1F1F] flex items-center justify-between">
               <button
                 onClick={() => setSelectedTrend(null)}
                 className="yt-btn-secondary text-xs"
