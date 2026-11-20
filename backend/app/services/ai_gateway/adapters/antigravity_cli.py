@@ -3,6 +3,8 @@ import json
 import logging
 import os
 import shutil
+import subprocess
+import sys
 import time
 from typing import Dict, Any, Optional, List
 from app.services.ai_gateway.base import LLMProvider, ProviderHealth, LLMResponse, ModelInfo
@@ -13,6 +15,8 @@ class AntigravityCLIAdapter(LLMProvider):
     """
     Production-grade adapter for the native Antigravity CLI ('agy.exe').
     Executes prompt runs with isolated argument tokens and dynamic live model discovery via `agy.exe models`.
+    Uses OS-level threadpool subprocess execution with stdin=DEVNULL and CREATE_NO_WINDOW
+    to guarantee 100% compatibility across all Windows event loop policies (Proactor & Selector).
     """
     def __init__(self, cli_path: Optional[str] = None, config: Optional[Dict[str, Any]] = None):
         super().__init__("antigravity_cli", config)
@@ -36,6 +40,35 @@ class AntigravityCLIAdapter(LLMProvider):
             "gpt-oss-120b-medium"
         ]
 
+    def _run_cli_sync(self, args: List[str], timeout: float) -> subprocess.CompletedProcess:
+        """
+        Synchronous subprocess runner executed inside an async worker thread.
+        Bypasses Windows asyncio event loop subprocess limitations.
+        """
+        env = os.environ.copy()
+        creationflags = 0
+        if sys.platform == "win32":
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+        cmd = [self.cli_path] + args
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            env=env,
+            timeout=timeout,
+            creationflags=creationflags
+        )
+
+    async def _run_cli(self, args: List[str], timeout: float = 30.0) -> subprocess.CompletedProcess:
+        """
+        Asynchronous wrapper around threadpool CLI execution.
+        """
+        return await asyncio.to_thread(self._run_cli_sync, args, timeout)
+
     async def list_models(self) -> List[ModelInfo]:
         """
         Dynamically calls `agy.exe models` to retrieve live models from the service.
@@ -44,21 +77,15 @@ class AntigravityCLIAdapter(LLMProvider):
             return self._fallback_models()
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                self.cli_path, "models",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=8.0)
-            if proc.returncode == 0:
-                raw_lines = stdout.decode(errors="replace").splitlines()
+            res = await self._run_cli(["models"], timeout=10.0)
+            if res.returncode == 0:
+                raw_lines = res.stdout.splitlines()
                 models: List[ModelInfo] = []
                 for line in raw_lines:
                     line = line.strip()
                     if not line or "fetching available models" in line.lower():
                         continue
                     
-                    # agy models outputs: <model-id>\t<Display Name>
                     if "\t" in line:
                         parts = line.split("\t", 1)
                         model_id = parts[0].strip()
@@ -118,22 +145,17 @@ class AntigravityCLIAdapter(LLMProvider):
             )
             
         try:
-            proc = await asyncio.create_subprocess_exec(
-                self.cli_path, "--version",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+            res = await self._run_cli(["--version"], timeout=6.0)
             elapsed = (time.time() - start_time) * 1000
             
-            if proc.returncode == 0:
-                ver_str = stdout.decode().strip()
+            if res.returncode == 0:
+                ver_str = res.stdout.strip()
                 # Dynamically resolve models
                 models = await self.list_models()
                 return ProviderHealth(
                     status="HEALTHY",
                     latency_ms=round(elapsed, 2),
-                    message=f"Antigravity CLI {ver_str} active. Live models queried: {len(models)}.",
+                    message=f"Antigravity CLI {ver_str} active and responsive. Live models: {len(models)}.",
                     provider_name="Antigravity CLI (Native)",
                     capabilities=["text-generation", "multi-scene-scripting", "prompt-refinement", "trend-analysis"],
                     available_models=[m.id for m in models]
@@ -142,7 +164,7 @@ class AntigravityCLIAdapter(LLMProvider):
                 return ProviderHealth(
                     status="DEGRADED",
                     latency_ms=round(elapsed, 2),
-                    message=f"CLI returned error code: {stderr.decode().strip()}",
+                    message=f"CLI returned error code: {res.stderr.strip()}",
                     provider_name="Antigravity CLI (Native)",
                     capabilities=[],
                     available_models=self.supported_models
@@ -151,7 +173,7 @@ class AntigravityCLIAdapter(LLMProvider):
             return ProviderHealth(
                 status="DEGRADED",
                 latency_ms=(time.time() - start_time) * 1000,
-                message=f"Health check failed: {str(e)}",
+                message=f"Health check failed: {type(e).__name__} {str(e)}",
                 provider_name="Antigravity CLI (Native)",
                 capabilities=[],
                 available_models=self.supported_models
@@ -168,31 +190,25 @@ class AntigravityCLIAdapter(LLMProvider):
         # Structured prompt construction
         full_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
 
-        cmd = [
-            self.cli_path,
+        args = [
             "-p", full_prompt,
             "--model", model,
             "--disable-slash-commands",
             "--output-format", "text"
         ]
 
-        timeout_secs = float(options.get("timeout", 45.0))
+        timeout_secs = float(options.get("timeout", 60.0))
 
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_secs)
+            res = await self._run_cli(args, timeout=timeout_secs)
             elapsed = (time.time() - start_time) * 1000
 
-            if proc.returncode != 0:
-                err_msg = stderr.decode(errors="replace").strip()
-                logger.error(f"Antigravity CLI error: {err_msg}")
-                raise RuntimeError(f"Antigravity CLI Error ({proc.returncode}): {err_msg}")
+            if res.returncode != 0:
+                err_msg = res.stderr.strip() or res.stdout.strip()
+                logger.error(f"Antigravity CLI error ({res.returncode}): {err_msg}")
+                raise RuntimeError(f"Antigravity CLI Error ({res.returncode}): {err_msg}")
 
-            output_text = stdout.decode(errors="replace").strip()
+            output_text = res.stdout.strip()
 
             # Attempt to extract enclosed JSON for structured tasks
             structured = None
@@ -212,7 +228,7 @@ class AntigravityCLIAdapter(LLMProvider):
                 tokens_used=len(output_text.split()),
                 latency_ms=round(elapsed, 2)
             )
-        except asyncio.TimeoutError:
+        except subprocess.TimeoutExpired:
             logger.error(f"Antigravity CLI timeout after {timeout_secs}s")
             raise TimeoutError(f"Antigravity CLI timed out after {timeout_secs} seconds.")
         except Exception as e:
