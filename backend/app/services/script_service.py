@@ -1,0 +1,154 @@
+import asyncio
+import logging
+from typing import Optional, Dict, Any, List
+from sqlalchemy.orm import Session
+from app.models.entities import Script, ScriptScene, ScriptVersion, Channel, Trend
+from app.schemas.all import ScriptGenerateRequest, ScriptUpdate
+from app.services.ai_gateway.router import ai_router
+
+logger = logging.getLogger("creator_studio.script_service")
+
+class ScriptService:
+    async def generate_script(self, req: ScriptGenerateRequest, db: Session) -> Script:
+        # Resolve Channel Context
+        channel = None
+        if req.channel_id:
+            channel = db.query(Channel).filter(Channel.id == req.channel_id).first()
+
+        # Resolve Trend Context
+        trend = None
+        if req.trend_id:
+            trend = db.query(Trend).filter(Trend.id == req.trend_id).first()
+
+        channel_context = ""
+        if channel:
+            channel_context = f"\nChannel Niche: {channel.niche}\nTone: {channel.tone}\nTarget Audience: {channel.target_audience}"
+
+        trend_context = ""
+        if trend:
+            trend_context = f"\nSource Trend Title: {trend.title}\nCategory: {trend.category}\nSource Views: {trend.view_count}"
+
+        topic = req.topic or (trend.title if trend else "AI Creator Intelligence")
+        
+        prompt = (
+            f"Generate a comprehensive, structured YouTube video script.\n"
+            f"Topic: {topic}\n"
+            f"Target Platform: {req.target_platform}\n"
+            f"Format: {req.video_format}\n"
+            f"Target Duration: {req.target_duration}\n"
+            f"Tone: {req.tone}\n"
+            f"Storytelling Style: {req.storytelling_style}\n"
+            f"Hook Style: {req.hook_style}\n"
+            f"Call to Action: {req.call_to_action}\n"
+            f"{channel_context}\n"
+            f"{trend_context}\n"
+            f"Additional Instructions: {req.custom_instructions or 'Focus on technical depth and high engagement'}\n"
+            f"Return complete scene-by-scene narration, dialogue, visual directions, audio directions, and SEO tags."
+        )
+
+        resp = await ai_router.route_llm(prompt, task="script_generation")
+        data = resp.structured_data or {}
+
+        script = Script(
+            channel_id=req.channel_id,
+            trend_id=req.trend_id,
+            title=data.get("title", f"Original Guide: {topic}"),
+            alternative_titles=data.get("alternative_titles", []),
+            topic=topic,
+            target_platform=req.target_platform,
+            video_format=req.video_format,
+            target_duration=req.target_duration,
+            language=req.language,
+            tone=req.tone,
+            storytelling_style=req.storytelling_style,
+            narration_perspective="Second / Third Person",
+            hook_style=req.hook_style,
+            call_to_action=req.call_to_action,
+            opening_hook=data.get("opening_hook", "Every viral video on YouTube starts with one hidden pattern."),
+            introduction=data.get("introduction", "Traditional production takes 40 hours. Here is the modern alternative."),
+            ending=data.get("ending", "The future belongs to creators who automate."),
+            description=data.get("description", "A deep-dive video into autonomous creator architecture."),
+            hashtags=data.get("hashtags", ["#AI", "#CreatorStudio", "#Tech"]),
+            seo_keywords=data.get("seo_keywords", ["video production", "ai agents", "youtube studio"]),
+            status="DRAFT"
+        )
+        db.add(script)
+        db.flush()
+
+        # Add Scenes
+        raw_scenes = data.get("scenes", [])
+        for sc in raw_scenes:
+            scene_obj = ScriptScene(
+                script_id=script.id,
+                scene_number=sc.get("scene_number", 1),
+                narration=sc.get("narration", ""),
+                dialogue=sc.get("dialogue", ""),
+                visual_description=sc.get("visual_description", ""),
+                on_screen_text=sc.get("on_screen_text", ""),
+                sound_effects=sc.get("sound_effects", ""),
+                background_music=sc.get("background_music", ""),
+                transition=sc.get("transition", "Cut"),
+                estimated_duration_seconds=float(sc.get("estimated_duration_seconds", 5.0))
+            )
+            db.add(scene_obj)
+
+        # Version 1 Snapshot
+        ver = ScriptVersion(
+            script_id=script.id,
+            version_number=1,
+            content_json=data,
+            notes="Initial AI Generation"
+        )
+        db.add(ver)
+
+        db.commit()
+        # Query fresh with scenes relationship populated
+        fresh_script = db.query(Script).filter(Script.id == script.id).first()
+        return fresh_script
+
+    def update_script(self, script_id: str, update: ScriptUpdate, db: Session) -> Script:
+        script = db.query(Script).filter(Script.id == script_id).first()
+        if not script:
+            raise ValueError(f"Script {script_id} not found")
+
+        if update.title: script.title = update.title
+        if update.opening_hook: script.opening_hook = update.opening_hook
+        if update.introduction: script.introduction = update.introduction
+        if update.main_content: script.main_content = update.main_content
+        if update.ending: script.ending = update.ending
+        if update.call_to_action: script.call_to_action = update.call_to_action
+
+        if update.scenes:
+            # Update scenes
+            db.query(ScriptScene).filter(ScriptScene.script_id == script.id).delete()
+            for sc in update.scenes:
+                new_scene = ScriptScene(
+                    script_id=script.id,
+                    scene_number=sc.scene_number,
+                    narration=sc.narration,
+                    dialogue=sc.dialogue,
+                    visual_description=sc.visual_description,
+                    on_screen_text=sc.on_screen_text,
+                    sound_effects=sc.sound_effects,
+                    background_music=sc.background_music,
+                    transition=sc.transition,
+                    estimated_duration_seconds=sc.estimated_duration_seconds
+                )
+                db.add(new_scene)
+
+        db.commit()
+        # Query fresh with scenes relationship populated
+        fresh_script = db.query(Script).filter(Script.id == script.id).first()
+        return fresh_script
+
+    def approve_script(self, script_id: str, db: Session) -> Script:
+        script = db.query(Script).filter(Script.id == script_id).first()
+        if not script:
+            raise ValueError(f"Script {script_id} not found")
+        script.status = "APPROVED"
+        db.commit()
+        # Query fresh with scenes relationship populated
+        fresh_script = db.query(Script).filter(Script.id == script.id).first()
+        return fresh_script
+
+script_service = ScriptService()

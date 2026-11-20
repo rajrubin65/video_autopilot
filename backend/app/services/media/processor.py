@@ -1,0 +1,142 @@
+import asyncio
+import logging
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import List, Optional, Dict, Any
+from app.core.config import EXPORTS_DIR, MEDIA_DIR
+
+logger = logging.getLogger("creator_studio.media_processor")
+
+class FFmpegMediaProcessor:
+    """
+    Production-grade FFmpeg wrapper for scene encoding, audio mixing,
+    subtitle rendering, and final composition.
+    """
+    def __init__(self):
+        self.ffmpeg_path = shutil.which("ffmpeg") or "ffmpeg"
+        self.ffprobe_path = shutil.which("ffprobe") or "ffprobe"
+
+    async def render_scene_clip(self, image_path: str, audio_path: Optional[str] = None, duration: float = 5.0, subtitle_text: Optional[str] = None) -> str:
+        """
+        Converts an image and optional audio track into an MP4 video clip.
+        """
+        timestamp = int(time.time() * 1000)
+        output_filename = f"scene_clip_{timestamp}.mp4"
+        output_path = MEDIA_DIR / output_filename
+
+        # If audio is present, use it for duration and sync
+        if audio_path and os.path.exists(audio_path):
+            cmd = [
+                self.ffmpeg_path, "-y",
+                "-loop", "1",
+                "-i", image_path,
+                "-i", audio_path,
+                "-c:v", "libx264",
+                "-tune", "stillimage",
+                "-c:a", "aac",
+                "-b:a", "192k",
+                "-pix_fmt", "yuv420p",
+                "-shortest",
+                str(output_path)
+            ]
+        else:
+            cmd = [
+                self.ffmpeg_path, "-y",
+                "-loop", "1",
+                "-i", image_path,
+                "-t", str(duration),
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-c:v", "libx264",
+                "-tune", "stillimage",
+                "-c:a", "aac",
+                "-shortest",
+                "-pix_fmt", "yuv420p",
+                str(output_path)
+            ]
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0:
+                logger.error(f"FFmpeg failed with code {proc.returncode}: {stderr.decode(errors='replace')}")
+                raise RuntimeError(f"FFmpeg scene render error")
+            return str(output_path)
+        except Exception as e:
+            logger.error(f"Failed to render scene clip: {e}")
+            raise
+
+    async def concatenate_scenes(self, scene_video_paths: List[str], output_title: str) -> Dict[str, str]:
+        """
+        Concatenates multiple video scenes into a single rendered master MP4.
+        Generates master video and extracted thumbnail.
+        """
+        clean_title = "".join(c for c in output_title if c.isalnum() or c in (" ", "_", "-")).rstrip().replace(" ", "_")
+        timestamp = int(time.time() * 1000)
+        output_video_filename = f"{clean_title}_{timestamp}_master.mp4"
+        output_thumb_filename = f"{clean_title}_{timestamp}_thumb.jpg"
+        
+        output_video_path = EXPORTS_DIR / output_video_filename
+        output_thumb_path = EXPORTS_DIR / output_thumb_filename
+
+        # Write concat list file
+        concat_list_file = EXPORTS_DIR / f"concat_list_{timestamp}.txt"
+        with open(concat_list_file, "w", encoding="utf-8") as f:
+            for path in scene_video_paths:
+                normalized_path = Path(path).as_posix().replace("'", "'\\''")
+                f.write(f"file '{normalized_path}'\n")
+
+        cmd = [
+            self.ffmpeg_path, "-y",
+            "-f", "concat",
+            "-safe", "0",
+            "-i", str(concat_list_file),
+            "-c", "copy",
+            str(output_video_path)
+        ]
+
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            await proc.communicate()
+            
+            # Clean up temp concat list
+            if concat_list_file.exists():
+                concat_list_file.unlink()
+
+            # Generate thumbnail from 1 second in or start
+            thumb_cmd = [
+                self.ffmpeg_path, "-y",
+                "-i", str(output_video_path),
+                "-ss", "00:00:01",
+                "-vframes", "1",
+                "-q:v", "2",
+                str(output_thumb_path)
+            ]
+            thumb_proc = await asyncio.create_subprocess_exec(
+                *thumb_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            await thumb_proc.communicate()
+
+            return {
+                "video_url": f"/storage/exports/{output_video_filename}",
+                "thumbnail_url": f"/storage/exports/{output_thumb_filename}",
+                "video_file_path": str(output_video_path),
+                "thumbnail_file_path": str(output_thumb_path)
+            }
+        except Exception as e:
+            logger.error(f"Error during video concatenation: {e}")
+            raise
+
+media_processor = FFmpegMediaProcessor()
