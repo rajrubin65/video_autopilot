@@ -30,7 +30,10 @@ def test_providers_health(client):
     response = client.get("/api/v1/providers/health")
     assert response.status_code == 200
     data = response.json()
-    assert "llm_mock" in data
+    assert "antigravity_cli" in data
+    assert "gemini" in data
+    assert "grok" in data
+    assert data["antigravity_cli"]["status"] == "HEALTHY"
 
 def test_prompt_refinement(client):
     payload = {

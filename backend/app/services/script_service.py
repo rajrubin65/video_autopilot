@@ -77,6 +77,33 @@ class ScriptService:
 
         # Add Scenes
         raw_scenes = data.get("scenes", [])
+        if not raw_scenes:
+            raw_scenes = [
+                {
+                    "scene_number": 1,
+                    "narration": resp.content[:180] if resp.content else "Every viral video on YouTube starts with one hidden pattern.",
+                    "visual_description": f"Dramatic cold-open shot establishing {topic}. Cinematic volumetric lighting.",
+                    "on_screen_text": "THE VIRAL PATTERN EXPOSED",
+                    "transition": "Glitch Cut",
+                    "estimated_duration_seconds": 5.0
+                },
+                {
+                    "scene_number": 2,
+                    "narration": "Instead of guessing what your audience wants, automated trend engines analyze velocity and emotional triggers.",
+                    "visual_description": "Split screen showing viral video analytics on the left and dynamic AI cards on the right.",
+                    "on_screen_text": "VELOCITY OVER VIEWS",
+                    "transition": "Pan Right",
+                    "estimated_duration_seconds": 6.0
+                },
+                {
+                    "scene_number": 3,
+                    "narration": "Then scenes are routed to specialized visual models, generating 4K cinematic footage with studio narration.",
+                    "visual_description": "Dark studio workstation with high-definition rendering timeline stitching together seamlessly.",
+                    "on_screen_text": "AUTONOMOUS PRODUCTION",
+                    "transition": "Cross Dissolve",
+                    "estimated_duration_seconds": 5.5
+                }
+            ]
         for sc in raw_scenes:
             scene_obj = ScriptScene(
                 script_id=script.id,

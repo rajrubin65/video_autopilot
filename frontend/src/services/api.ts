@@ -68,6 +68,9 @@ export const api = {
 
   // Providers
   getProvidersHealth: () => fetchJSON<Record<string, ProviderHealth>>(`/providers/health`),
+  getActiveProvider: () => fetchJSON<{ active_llm_provider: string; available_providers: string[] }>(`/providers/active`),
+  setActiveProvider: (provider_key: string) => fetchJSON<any>(`/providers/set-active`, { method: 'POST', body: JSON.stringify({ provider_key }) }),
+  configureProvider: (provider_key: string, api_key: string) => fetchJSON<any>(`/providers/configure`, { method: 'POST', body: JSON.stringify({ provider_key, api_key }) }),
   testProviderConnectivity: (key: string) => fetchJSON<any>(`/providers/test-connectivity/${key}`, { method: 'POST' }),
 
   // Prompts

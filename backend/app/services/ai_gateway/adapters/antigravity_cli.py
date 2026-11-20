@@ -1,39 +1,55 @@
 import asyncio
 import json
 import logging
+import os
 import shutil
 import time
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from app.services.ai_gateway.base import LLMProvider, ProviderHealth, LLMResponse
 
 logger = logging.getLogger("creator_studio.antigravity_cli")
 
 class AntigravityCLIAdapter(LLMProvider):
     """
-    Subprocess-safe adapter for Antigravity CLI ('agy').
-    Executes commands with argument list isolation (no raw shell string concatenation)
-    and robust error handling.
+    Production-grade adapter for the native Antigravity CLI ('agy.exe').
+    Executes prompt runs with isolated argument tokens and automatic model routing.
     """
-    def __init__(self, cli_path: str = "agy", config: Optional[Dict[str, Any]] = None):
+    def __init__(self, cli_path: Optional[str] = None, config: Optional[Dict[str, Any]] = None):
         super().__init__("antigravity_cli", config)
-        self.cli_path = cli_path
-        self._is_available = shutil.which(self.cli_path) is not None
+        
+        # Resolve binary path
+        resolved_path = (
+            cli_path
+            or os.environ.get("ANTIGRAVITY_AGENTAPI_EXE")
+            or shutil.which("agy")
+            or r"C:\Users\Rubin\.gemini\bin\agy.exe"
+        )
+        self.cli_path = resolved_path
+        self._is_available = os.path.exists(self.cli_path)
+        self.default_model = "gemini-3.8-flash-low"
+        self.supported_models = [
+            "gemini-3.8-flash-high",
+            "gemini-3.8-flash-medium",
+            "gemini-3.8-flash-low",
+            "claude-sonnet-4-6",
+            "claude-opus-4-6-thinking",
+            "gpt-oss-120b-medium"
+        ]
 
     async def health_check(self) -> ProviderHealth:
         start_time = time.time()
-        self._is_available = shutil.which(self.cli_path) is not None
+        self._is_available = os.path.exists(self.cli_path)
         
         if not self._is_available:
             return ProviderHealth(
                 status="OFFLINE",
                 latency_ms=0.0,
-                message=f"CLI executable '{self.cli_path}' not found in PATH",
-                provider_name=self.name,
-                capabilities=["text-generation"]
+                message=f"Antigravity CLI executable '{self.cli_path}' not found",
+                provider_name="Antigravity CLI (Native)",
+                capabilities=[]
             )
             
         try:
-            # Check version
             proc = await asyncio.create_subprocess_exec(
                 self.cli_path, "--version",
                 stdout=asyncio.subprocess.PIPE,
@@ -43,19 +59,20 @@ class AntigravityCLIAdapter(LLMProvider):
             elapsed = (time.time() - start_time) * 1000
             
             if proc.returncode == 0:
+                ver_str = stdout.decode().strip()
                 return ProviderHealth(
                     status="HEALTHY",
                     latency_ms=round(elapsed, 2),
-                    message=f"Antigravity CLI operational ({stdout.decode().strip()})",
-                    provider_name=self.name,
-                    capabilities=["text-generation", "structured-json"]
+                    message=f"Antigravity CLI {ver_str} ready. Models: {len(self.supported_models)} available.",
+                    provider_name="Antigravity CLI (Native)",
+                    capabilities=["text-generation", "multi-scene-scripting", "prompt-refinement", "trend-analysis"]
                 )
             else:
                 return ProviderHealth(
                     status="DEGRADED",
                     latency_ms=round(elapsed, 2),
-                    message=f"CLI returned error: {stderr.decode().strip()}",
-                    provider_name=self.name,
+                    message=f"CLI returned error code: {stderr.decode().strip()}",
+                    provider_name="Antigravity CLI (Native)",
                     capabilities=[]
                 )
         except Exception as e:
@@ -63,25 +80,30 @@ class AntigravityCLIAdapter(LLMProvider):
                 status="DEGRADED",
                 latency_ms=(time.time() - start_time) * 1000,
                 message=f"Health check failed: {str(e)}",
-                provider_name=self.name,
+                provider_name="Antigravity CLI (Native)",
                 capabilities=[]
             )
 
     async def generate(self, prompt: str, system_prompt: Optional[str] = None, options: Optional[Dict[str, Any]] = None) -> LLMResponse:
         options = options or {}
-        model = options.get("model", "default")
+        model = options.get("model") or self.default_model
         start_time = time.time()
 
-        if not self._is_available:
-            raise RuntimeError(f"Antigravity CLI executable '{self.cli_path}' is not installed or available in PATH.")
+        if not os.path.exists(self.cli_path):
+            raise RuntimeError(f"Antigravity CLI binary '{self.cli_path}' not found.")
 
-        cmd = [self.cli_path, "run"]
-        if model and model != "default":
-            cmd.extend(["--model", model])
-        
-        # Combine system prompt with prompt cleanly
+        # Structured prompt construction
         full_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
-        cmd.extend(["--prompt", full_prompt])
+
+        cmd = [
+            self.cli_path,
+            "-p", full_prompt,
+            "--model", model,
+            "--disable-slash-commands",
+            "--output-format", "text"
+        ]
+
+        timeout_secs = float(options.get("timeout", 45.0))
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -89,17 +111,17 @@ class AntigravityCLIAdapter(LLMProvider):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE
             )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=options.get("timeout", 60.0))
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_secs)
             elapsed = (time.time() - start_time) * 1000
 
             if proc.returncode != 0:
-                err_msg = stderr.decode(errors="replace")
-                logger.error(f"Antigravity CLI exited with code {proc.returncode}: {err_msg}")
-                raise RuntimeError(f"CLI Error: {err_msg}")
+                err_msg = stderr.decode(errors="replace").strip()
+                logger.error(f"Antigravity CLI error: {err_msg}")
+                raise RuntimeError(f"Antigravity CLI Error ({proc.returncode}): {err_msg}")
 
             output_text = stdout.decode(errors="replace").strip()
-            
-            # Attempt to parse structured data if JSON is enclosed
+
+            # Attempt to extract enclosed JSON for structured tasks
             structured = None
             if "{" in output_text and "}" in output_text:
                 try:
@@ -112,14 +134,14 @@ class AntigravityCLIAdapter(LLMProvider):
             return LLMResponse(
                 content=output_text,
                 structured_data=structured,
-                provider=self.name,
+                provider="antigravity_cli",
                 model=model,
                 tokens_used=len(output_text.split()),
                 latency_ms=round(elapsed, 2)
             )
         except asyncio.TimeoutError:
-            logger.error("Antigravity CLI execution timed out")
-            raise TimeoutError("Antigravity CLI request timed out")
+            logger.error(f"Antigravity CLI timeout after {timeout_secs}s")
+            raise TimeoutError(f"Antigravity CLI timed out after {timeout_secs} seconds.")
         except Exception as e:
-            logger.error(f"Error during Antigravity CLI execution: {e}")
+            logger.error(f"Antigravity CLI execution failure: {e}")
             raise
