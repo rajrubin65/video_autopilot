@@ -1,8 +1,9 @@
+import asyncio
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from app.services.ai_gateway.base import (
     BaseAIProvider, LLMProvider, ImageProvider, VideoProvider, AudioProvider,
-    LLMResponse, ImageResponse, VideoResponse, AudioResponse, ProviderHealth
+    LLMResponse, ImageResponse, VideoResponse, AudioResponse, ProviderHealth, ModelInfo
 )
 from app.services.ai_gateway.adapters.antigravity_cli import AntigravityCLIAdapter
 from app.services.ai_gateway.adapters.gemini_adapter import GeminiAPIAdapter
@@ -15,7 +16,8 @@ class AIGatewayRouter:
     """
     Central AI Provider Gateway.
     Integrates Antigravity CLI, Google Gemini, xAI Grok, and offline development fallback.
-    Supports dynamic active provider switching and capability routing.
+    Supports dynamic live model discovery via service APIs and CLI, active provider switching,
+    and capability routing.
     """
     def __init__(self):
         # Native & Cloud Adapters
@@ -26,6 +28,14 @@ class AIGatewayRouter:
 
         # Primary Active Provider
         self.active_llm_provider: str = "antigravity_cli"
+
+        # Per-provider Active Model selections
+        self.active_models: Dict[str, str] = {
+            "antigravity_cli": "gemini-3.8-flash-low",
+            "gemini": "gemini-2.0-flash",
+            "grok": "grok-2-latest",
+            "mock": "mock-studio-fast",
+        }
 
         # LLM Provider Registry
         self.llm_providers: Dict[str, LLMProvider] = {
@@ -53,11 +63,58 @@ class AIGatewayRouter:
             return True
         return False
 
+    def set_active_model(self, provider_key: str, model_id: str) -> bool:
+        if provider_key in self.llm_providers:
+            self.active_models[provider_key] = model_id
+            adapter = self.llm_providers[provider_key]
+            if hasattr(adapter, "default_model"):
+                adapter.default_model = model_id
+            logger.info(f"Active model for '{provider_key}' updated to: '{model_id}'")
+            return True
+        return False
+
+    def get_active_model(self, provider_key: str) -> str:
+        return self.active_models.get(provider_key, "")
+
     def update_provider_key(self, provider_key: str, key_val: str):
         if provider_key == "gemini":
             self.gemini_adapter.api_key = key_val
         elif provider_key == "grok":
             self.grok_adapter.api_key = key_val
+
+    async def list_models(self, provider_key: Optional[str] = None) -> Dict[str, List[ModelInfo]]:
+        """
+        Dynamically calls the underlying service API (Gemini/Grok) or CLI (Antigravity)
+        to fetch current real-time models.
+        """
+        if provider_key:
+            if provider_key not in self.llm_providers:
+                return {}
+            provider = self.llm_providers[provider_key]
+            models = await provider.list_models()
+            # Mark currently chosen active model
+            chosen = self.active_models.get(provider_key)
+            for m in models:
+                m.is_default = (m.id == chosen)
+            return {provider_key: models}
+
+        # Query all providers concurrently
+        keys = list(self.llm_providers.keys())
+        tasks = [self.llm_providers[k].list_models() for k in keys]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        all_models: Dict[str, List[ModelInfo]] = {}
+        for k, res in zip(keys, results):
+            if isinstance(res, Exception):
+                logger.warning(f"Error fetching models for '{k}': {res}")
+                all_models[k] = []
+            else:
+                chosen = self.active_models.get(k)
+                for m in res:
+                    m.is_default = (m.id == chosen)
+                all_models[k] = res
+
+        return all_models
 
     async def get_all_health(self) -> Dict[str, ProviderHealth]:
         return {
@@ -79,10 +136,14 @@ class AIGatewayRouter:
         options["task"] = task
         provider_key = preferred_provider or self.active_llm_provider
 
+        # Default model for chosen provider if not specified in options
+        if not options.get("model"):
+            options["model"] = self.active_models.get(provider_key)
+
         provider = self.llm_providers.get(provider_key) or self.cli_adapter
 
         try:
-            logger.info(f"Dispatching LLM prompt to provider '{provider_key}' (task='{task}')...")
+            logger.info(f"Dispatching LLM prompt to provider '{provider_key}' (model='{options.get('model')}', task='{task}')...")
             return await provider.generate(prompt, system_prompt, options)
         except Exception as e:
             logger.warning(f"Provider '{provider_key}' encountered error: {e}. Executing explicit failover to Mock Adapter.")

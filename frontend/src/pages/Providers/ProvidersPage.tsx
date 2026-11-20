@@ -1,28 +1,39 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
-import { ProviderHealth } from '../../types';
+import { ProviderHealth, ModelInfo } from '../../types';
 import {
   Cpu, Terminal, Sparkles, Zap, CheckCircle2,
-  RefreshCw, Key, ShieldCheck, ArrowRight, Activity
+  RefreshCw, Key, ShieldCheck, ArrowRight, Activity,
+  Check, Layers, ExternalLink
 } from 'lucide-react';
 
 export const ProvidersPage: React.FC = () => {
   const [healthMap, setHealthMap] = useState<Record<string, ProviderHealth>>({});
   const [activeProvider, setActiveProvider] = useState<string>('antigravity_cli');
+  const [activeModelsMap, setActiveModelsMap] = useState<Record<string, string>>({});
+  const [modelsMap, setModelsMap] = useState<Record<string, ModelInfo[]>>({});
   const [testingKey, setTestingKey] = useState<string | null>(null);
+  const [fetchingModelsKey, setFetchingModelsKey] = useState<string | null>(null);
   const [geminiKey, setGeminiKey] = useState('');
   const [grokKey, setGrokKey] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   const fetchStatus = async () => {
     try {
-      const [health, active] = await Promise.all([
+      const [health, active, models] = await Promise.all([
         api.getProvidersHealth(),
-        api.getActiveProvider()
+        api.getActiveProvider(),
+        api.getProviderModels()
       ]);
       setHealthMap(health);
       if (active?.active_llm_provider) {
         setActiveProvider(active.active_llm_provider);
+      }
+      if (active?.active_models) {
+        setActiveModelsMap(active.active_models);
+      }
+      if (models) {
+        setModelsMap(models);
       }
     } catch (e) {
       console.error(e);
@@ -38,6 +49,8 @@ export const ProvidersPage: React.FC = () => {
     try {
       const res = await api.testProviderConnectivity(key);
       setHealthMap((prev) => ({ ...prev, [key]: res }));
+      // Also refresh live models for this provider
+      await handleFetchModelsForProvider(key);
     } catch (e) {
       console.error(e);
     } finally {
@@ -45,11 +58,36 @@ export const ProvidersPage: React.FC = () => {
     }
   };
 
+  const handleFetchModelsForProvider = async (key: string) => {
+    setFetchingModelsKey(key);
+    try {
+      const models = await api.getProviderModels(key);
+      if (Array.isArray(models)) {
+        setModelsMap((prev) => ({ ...prev, [key]: models }));
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setFetchingModelsKey(null);
+    }
+  };
+
   const handleSetActive = async (key: string) => {
     try {
       await api.setActiveProvider(key);
       setActiveProvider(key);
-      setSavedNotice(`Switched active LLM provider to ${key.toUpperCase()}`);
+      setSavedNotice(`Switched default LLM provider to ${key.toUpperCase()}`);
+      setTimeout(() => setSavedNotice(null), 3500);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleSelectModel = async (providerKey: string, modelId: string) => {
+    try {
+      await api.setActiveModel(providerKey, modelId);
+      setActiveModelsMap((prev) => ({ ...prev, [providerKey]: modelId }));
+      setSavedNotice(`Active model for ${providerKey.toUpperCase()} set to: ${modelId}`);
       setTimeout(() => setSavedNotice(null), 3500);
     } catch (e) {
       console.error(e);
@@ -74,13 +112,7 @@ export const ProvidersPage: React.FC = () => {
       icon: Terminal,
       color: '#FF0000',
       description: 'Native CLI engine running on this workstation. High-performance, zero API billing, and local session isolation.',
-      models: [
-        'gemini-3.8-flash-high',
-        'gemini-3.8-flash-medium',
-        'claude-sonnet-4-6',
-        'claude-opus-4-6-thinking',
-        'gpt-oss-120b-medium'
-      ],
+      apiEndpoint: 'CLI Subprocess (`agy.exe models`)',
       path: 'C:\\Users\\Rubin\\.gemini\\bin\\agy.exe',
       supportsKeyConfig: false
     },
@@ -90,7 +122,7 @@ export const ProvidersPage: React.FC = () => {
       icon: Sparkles,
       color: '#3EA6FF',
       description: 'Official Google Gemini 2.0 Flash & 1.5 Pro multimodal API for cloud script directing and high-throughput vision.',
-      models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
+      apiEndpoint: 'GET https://generativelanguage.googleapis.com/v1beta/models',
       supportsKeyConfig: true,
       keyValue: geminiKey,
       setKeyValue: setGeminiKey,
@@ -102,7 +134,7 @@ export const ProvidersPage: React.FC = () => {
       icon: Zap,
       color: '#F59E0B',
       description: 'xAI Grok-2 real-time reasoning model engineered for sharp hooks, counter-intuitive perspectives, and witty narration.',
-      models: ['grok-2-latest', 'grok-2-mini', 'grok-beta'],
+      apiEndpoint: 'GET https://api.x.ai/v1/models',
       supportsKeyConfig: true,
       keyValue: grokKey,
       setKeyValue: setGrokKey,
@@ -118,11 +150,11 @@ export const ProvidersPage: React.FC = () => {
           <div className="flex items-center space-x-2">
             <h1 className="text-2xl font-bold tracking-tight text-white">AI Provider Gateway</h1>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FF0000]/20 text-[#FF4E45] border border-[#FF0000]/30 uppercase">
-              MULTI-MODEL ROUTING
+              LIVE SERVICE API MODELS
             </span>
           </div>
           <p className="text-xs text-[#AAAAAA] mt-1">
-            Configure native Antigravity CLI, Google Gemini, and xAI Grok adapters with capability-based routing and seamless fallback.
+            Dynamic model discovery via Google Generative AI REST API, xAI Models endpoint, and native Antigravity CLI. Select active models in real time.
           </p>
         </div>
 
@@ -131,7 +163,7 @@ export const ProvidersPage: React.FC = () => {
           className="yt-btn-secondary text-xs flex items-center space-x-1.5"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh All Statuses</span>
+          <span>Refresh All Service APIs</span>
         </button>
       </div>
 
@@ -147,6 +179,9 @@ export const ProvidersPage: React.FC = () => {
         {providersList.map((p) => {
           const health = healthMap[p.id] || { status: 'UNKNOWN', latency_ms: 0, message: '' };
           const isActive = activeProvider === p.id;
+          const liveModels = modelsMap[p.id] || [];
+          const activeModel = activeModelsMap[p.id] || (liveModels.length > 0 ? liveModels[0].id : '');
+          const isFetchingThis = fetchingModelsKey === p.id;
 
           return (
             <div
@@ -203,15 +238,105 @@ export const ProvidersPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Supported Models Pills */}
-                <div className="space-y-1.5">
-                  <span className="text-[10px] uppercase font-bold text-[#AAAAAA] tracking-wider">Models</span>
-                  <div className="flex flex-wrap gap-1">
-                    {p.models.map((m, idx) => (
-                      <span key={idx} className="text-[10px] font-mono bg-[#272727] text-[#D0D0D0] px-2 py-0.5 rounded">
-                        {m}
+                {/* API Discovery Source */}
+                <div className="bg-[#121212] p-2.5 rounded-xl border border-[#292929] space-y-1 text-xs">
+                  <span className="text-[10px] uppercase font-bold text-[#3EA6FF]">Discovery Endpoint</span>
+                  <p className="text-[11px] text-[#888888] font-mono truncate">{p.apiEndpoint}</p>
+                </div>
+
+                {/* Live Models List with Dynamic Selector */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#FF0000]" />
+                      <span className="text-[10px] uppercase font-bold text-white tracking-wider">
+                        Live Models ({liveModels.length})
                       </span>
-                    ))}
+                    </div>
+
+                    <button
+                      onClick={() => handleFetchModelsForProvider(p.id)}
+                      disabled={isFetchingThis}
+                      className="text-[10px] text-[#3EA6FF] hover:underline flex items-center space-x-1 disabled:opacity-50"
+                      title="Call Service API to refresh models"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isFetchingThis ? 'animate-spin' : ''}`} />
+                      <span>Sync Live</span>
+                    </button>
+                  </div>
+
+                  {/* Active Selected Model Notice */}
+                  {activeModel && (
+                    <div className="bg-[#242424] px-2.5 py-1.5 rounded-lg border border-[#3E3E3E] flex items-center justify-between text-xs">
+                      <span className="text-[10px] text-[#AAAAAA]">Active Model:</span>
+                      <span className="text-xs font-mono font-bold text-[#2BA640] truncate max-w-[170px]">
+                        {activeModel}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Models List Scroll Box */}
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 border border-[#2D2D2D] rounded-xl p-2 bg-[#141414]">
+                    {liveModels.length > 0 ? (
+                      liveModels.map((m) => {
+                        const isCurrentActive = activeModel === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            onClick={() => handleSelectModel(p.id, m.id)}
+                            className={`p-2 rounded-lg border cursor-pointer transition-all flex items-start justify-between gap-2 text-xs ${
+                              isCurrentActive
+                                ? 'bg-[#2A2A2A] border-[#FF0000] text-white'
+                                : 'bg-[#1E1E1E] border-[#2C2C2C] text-[#AAAAAA] hover:border-[#444444] hover:text-white'
+                            }`}
+                          >
+                            <div className="space-y-0.5 overflow-hidden">
+                              <div className="flex items-center space-x-1.5">
+                                <span className="font-semibold text-xs text-white truncate">
+                                  {m.display_name || m.id}
+                                </span>
+                                {isCurrentActive && (
+                                  <span className="text-[9px] font-bold px-1 rounded bg-[#FF0000] text-white">
+                                    IN USE
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-mono text-[#717171] block truncate">
+                                {m.id}
+                              </span>
+                              {m.description && (
+                                <p className="text-[10px] text-[#888888] line-clamp-1">
+                                  {m.description}
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSelectModel(p.id, m.id);
+                              }}
+                              className={`p-1 rounded shrink-0 ${
+                                isCurrentActive ? 'text-[#FF4E45]' : 'text-[#555555] hover:text-white'
+                              }`}
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div className="text-center py-4 text-[11px] text-[#717171] space-y-1">
+                        <p>No live models loaded yet.</p>
+                        <button
+                          onClick={() => handleFetchModelsForProvider(p.id)}
+                          className="text-[#3EA6FF] hover:underline text-[10px]"
+                        >
+                          Fetch from service API
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -240,7 +365,7 @@ export const ProvidersPage: React.FC = () => {
                         onClick={() => p.keyValue && handleSaveKey(p.id, p.keyValue)}
                         className="yt-btn-secondary text-xs px-2.5 py-1 shrink-0"
                       >
-                        Save
+                        Save & Query Models
                       </button>
                     </div>
                   </div>
@@ -257,12 +382,12 @@ export const ProvidersPage: React.FC = () => {
                   {testingKey === p.id ? (
                     <>
                       <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Testing...</span>
+                      <span>Pinging API...</span>
                     </>
                   ) : (
                     <>
                       <Activity className="w-3.5 h-3.5" />
-                      <span>Test Live Ping</span>
+                      <span>Ping Service API</span>
                     </>
                   )}
                 </button>
@@ -272,7 +397,7 @@ export const ProvidersPage: React.FC = () => {
                     onClick={() => handleSetActive(p.id)}
                     className="yt-btn-primary text-xs flex-1 py-2"
                   >
-                    Set as Default
+                    Set as Active Provider
                   </button>
                 ) : (
                   <button disabled className="yt-btn-secondary opacity-50 text-xs flex-1 py-2 cursor-default">

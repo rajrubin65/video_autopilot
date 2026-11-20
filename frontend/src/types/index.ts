@@ -123,12 +123,22 @@ export interface Channel {
   preferred_styles: string[];
 }
 
+export interface ModelInfo {
+  id: string;
+  display_name: string;
+  description?: string;
+  context_window?: number;
+  provider: string;
+  is_default: boolean;
+}
+
 export interface ProviderHealth {
   status: 'HEALTHY' | 'DEGRADED' | 'OFFLINE';
   latency_ms: number;
   message: string;
   provider_name: string;
   capabilities: string[];
+  available_models?: string[];
 }
 
 export interface PromptProfile {

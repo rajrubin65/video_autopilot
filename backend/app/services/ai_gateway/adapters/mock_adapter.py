@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from app.core.config import MEDIA_DIR
 from app.services.ai_gateway.base import (
     LLMProvider, ImageProvider, VideoProvider, AudioProvider,
-    ProviderHealth, LLMResponse, ImageResponse, VideoResponse, AudioResponse
+    ProviderHealth, LLMResponse, ImageResponse, VideoResponse, AudioResponse, ModelInfo
 )
 
 logger = logging.getLogger("creator_studio.mock_adapter")
@@ -25,6 +25,25 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
     """
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         super().__init__("mock_ai_studio", config)
+        self.default_model = "mock-studio-fast"
+
+    async def list_models(self) -> list[ModelInfo]:
+        return [
+            ModelInfo(
+                id="mock-studio-fast",
+                display_name="Mock Studio Fast",
+                description="Instant deterministic generation for local development and CI",
+                provider="mock",
+                is_default=True
+            ),
+            ModelInfo(
+                id="mock-cinematic-pro",
+                display_name="Mock Cinematic Pro",
+                description="High-fidelity simulated storyboard and multi-scene narration",
+                provider="mock",
+                is_default=False
+            )
+        ]
 
     async def health_check(self) -> ProviderHealth:
         return ProviderHealth(
@@ -32,7 +51,8 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
             latency_ms=1.5,
             message="Mock AI Studio ready (Text, Image, Video, Audio synthetic engine)",
             provider_name="Mock Studio Gateway",
-            capabilities=["trend-analysis", "script-generation", "prompt-refinement", "image-generation", "video-generation", "tts"]
+            capabilities=["trend-analysis", "script-generation", "prompt-refinement", "image-generation", "video-generation", "tts"],
+            available_models=["mock-studio-fast", "mock-cinematic-pro"]
         )
 
     async def generate(self, prompt: str, system_prompt: Optional[str] = None, options: Optional[Dict[str, Any]] = None) -> LLMResponse:

@@ -1,6 +1,6 @@
 import {
   Trend, TrendAnalysis, Script, ScriptScene,
-  VideoProject, Channel, ProviderHealth, PromptProfile,
+  VideoProject, Channel, ProviderHealth, ModelInfo, PromptProfile,
   AutomationSchedule, AutomationRule
 } from '../types';
 
@@ -66,10 +66,12 @@ export const api = {
   getChannels: () => fetchJSON<Channel[]>(`/channels`),
   createChannel: (payload: any) => fetchJSON<Channel>(`/channels`, { method: 'POST', body: JSON.stringify(payload) }),
 
-  // Providers
+  // Providers & Dynamic Models
   getProvidersHealth: () => fetchJSON<Record<string, ProviderHealth>>(`/providers/health`),
-  getActiveProvider: () => fetchJSON<{ active_llm_provider: string; available_providers: string[] }>(`/providers/active`),
+  getActiveProvider: () => fetchJSON<{ active_llm_provider: string; active_models: Record<string, string>; available_providers: string[] }>(`/providers/active`),
   setActiveProvider: (provider_key: string) => fetchJSON<any>(`/providers/set-active`, { method: 'POST', body: JSON.stringify({ provider_key }) }),
+  setActiveModel: (provider_key: string, model_id: string) => fetchJSON<any>(`/providers/set-active-model`, { method: 'POST', body: JSON.stringify({ provider_key, model_id }) }),
+  getProviderModels: (providerKey?: string) => fetchJSON<any>(providerKey ? `/providers/${providerKey}/models` : `/providers/models`),
   configureProvider: (provider_key: string, api_key: string) => fetchJSON<any>(`/providers/configure`, { method: 'POST', body: JSON.stringify({ provider_key, api_key }) }),
   testProviderConnectivity: (key: string) => fetchJSON<any>(`/providers/test-connectivity/${key}`, { method: 'POST' }),
 

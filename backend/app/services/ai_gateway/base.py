@@ -2,12 +2,22 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
 
+class ModelInfo(BaseModel):
+    id: str
+    display_name: str
+    description: Optional[str] = None
+    context_window: Optional[int] = None
+    provider: str
+    is_default: bool = False
+
+
 class ProviderHealth(BaseModel):
     status: str = "HEALTHY"  # HEALTHY, DEGRADED, OFFLINE
     latency_ms: float = 0.0
     message: str = "Operating normally"
     provider_name: str
     capabilities: List[str] = Field(default_factory=list)
+    available_models: List[str] = Field(default_factory=list)
 
 
 class LLMResponse(BaseModel):
@@ -58,6 +68,10 @@ class LLMProvider(BaseAIProvider):
     @abstractmethod
     async def generate(self, prompt: str, system_prompt: Optional[str] = None, options: Optional[Dict[str, Any]] = None) -> LLMResponse:
         pass
+
+    async def list_models(self) -> List[ModelInfo]:
+        """Fetch live models directly from the service API or CLI."""
+        return []
 
 
 class ImageProvider(BaseAIProvider):
