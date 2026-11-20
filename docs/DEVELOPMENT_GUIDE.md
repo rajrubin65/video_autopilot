@@ -31,9 +31,12 @@ VideoAgent/
 
 ### Backend
 ```powershell
-# In project root
-$env:PYTHONPATH="backend"
-.\backend\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --port 8000
+# From project root:
+.\backend\.venv\Scripts\python.exe backend/main.py
+
+# Or if inside the backend/ directory:
+cd backend
+python main.py
 ```
 
 ### Frontend

@@ -66,8 +66,10 @@ An enterprise-grade, modular creator operating system designed with the exact **
 uv venv backend/.venv
 uv pip install -r backend/requirements.txt --python backend/.venv/Scripts/python.exe
 
-# Run backend server
-backend\.venv\Scripts\uvicorn app.main:app --app-dir backend --reload --port 8000
+# Run backend server directly with main.py:
+.\backend\.venv\Scripts\python.exe backend/main.py
+# Or if your venv is activated:
+python backend/main.py
 ```
 
 ### 2. Frontend Setup
