@@ -194,17 +194,16 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
         total_scenes = int(options.get("total_scenes", 3))
         subtitle_text = options.get("subtitle_text")
         aspect_ratio = options.get("aspect_ratio", "16:9")
-        style = options.get("style_preset", "Educational Explainer")
+        title = options.get("title", "Video Presentation")
 
-        from app.services.media.papermorph_engine import papermorph_engine
-        file_path_str = papermorph_engine.generate_scene_frame(
+        from app.services.media.puppet_video_renderer import puppet_video_renderer
+        file_path_str = await puppet_video_renderer.render_scene_still(
             prompt=prompt,
             scene_number=scene_num,
             total_scenes=total_scenes,
             subtitle_text=subtitle_text,
-            style_preset=style,
             aspect_ratio=aspect_ratio,
-            options=options
+            title=title
         )
         filename = Path(file_path_str).name
         
@@ -212,28 +211,37 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
             image_url=f"/storage/media/{filename}",
             file_path=file_path_str,
             prompt_used=prompt,
-            provider="papermorph_motion_studio",
-            model="papermorph-kinetic-v1"
+            provider="papermorph_puppet_studio",
+            model="papermorph-vector-v2"
         )
 
     async def generate_video(self, prompt: str, options: Optional[Dict[str, Any]] = None) -> VideoResponse:
         options = options or {}
-        duration = float(options.get("duration", 5.0))
-        scene_num = options.get("scene_number", 1)
-        
-        # Generate thumbnail image first
-        img_resp = await self.generate_image(prompt, options)
-        
-        # Return video response pointing to media
-        filename = f"gen_video_scene_{scene_num}_{int(time.time() * 1000)}.mp4"
-        file_path = MEDIA_DIR / filename
-        
+        duration = float(options.get("duration", 4.0))
+        scene_num = int(options.get("scene_number", 1))
+        total_scenes = int(options.get("total_scenes", 1))
+        subtitle_text = options.get("subtitle_text")
+        aspect_ratio = options.get("aspect_ratio", "16:9")
+        title = options.get("title", "Video Presentation")
+
+        from app.services.media.puppet_video_renderer import puppet_video_renderer
+        mp4_path, thumb_path = await puppet_video_renderer.render_scene_clip(
+            prompt=prompt,
+            scene_number=scene_num,
+            total_scenes=total_scenes,
+            subtitle_text=subtitle_text,
+            duration=duration,
+            aspect_ratio=aspect_ratio,
+            title=title
+        )
+        filename = Path(mp4_path).name
+
         return VideoResponse(
             video_url=f"/storage/media/{filename}",
-            file_path=str(file_path),
+            file_path=mp4_path,
             duration_seconds=duration,
-            provider="mock_video_studio",
-            model="mock-sora-fast",
+            provider="papermorph_puppet_studio",
+            model="papermorph-actor-v2",
             status="COMPLETED"
         )
 

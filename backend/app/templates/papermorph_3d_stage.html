@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Papermorph 3D Kinetic Stage</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0c0d12;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #ffffff;
+    }
+
+    #stage-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 30%, #171b26 0%, #0a0b0f 100%);
+    }
+
+    /* 3D WebGL Canvas */
+    #webgl-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Tactile Paper / Blueprint Texture Overlay */
+    .texture-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0.18;
+      background-image: 
+        linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* Vignette & Cinematic Glow */
+    .vignette-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+      background: radial-gradient(circle at 50% 50%, transparent 45%, rgba(6, 7, 10, 0.85) 100%);
+    }
+
+    /* UI Content Layer */
+    #ui-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 50px 70px;
+      pointer-events: none;
+    }
+
+    /* Portrait adjustments for 9:16 Shorts */
+    .portrait #ui-layer {
+      padding: 80px 40px 100px 40px;
+    }
+
+    /* Header Bar */
+    .header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+
+    .badge-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(220, 30, 30, 0.9);
+      color: #ffffff;
+      padding: 8px 18px;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(220, 30, 30, 0.35), 0 2px 4px rgba(0, 0, 0, 0.5);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      border-left: 3px solid #ffffff;
+      transform: translateY(0);
+      transition: transform 0.3s ease;
+    }
+
+    .progress-pill {
+      background: rgba(25, 29, 40, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #a0aec0;
+      letter-spacing: 0.08em;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Center Content / Typography */
+    .center-hero {
+      max-width: 900px;
+      margin-top: -20px;
+    }
+
+    .portrait .center-hero {
+      max-width: 100%;
+      margin-top: -50px;
+    }
+
+    .hero-kicker {
+      font-size: 16px;
+      font-weight: 700;
+      color: #ff3b3b;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      opacity: 0;
+      transform: translateY(15px);
+    }
+
+    .hero-title {
+      font-size: 52px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 40px rgba(255, 40, 40, 0.2);
+      margin-bottom: 18px;
+      opacity: 0;
+      transform: translateY(25px);
+    }
+
+    .portrait .hero-title {
+      font-size: 40px;
+      line-height: 1.2;
+    }
+
+    .hero-tags {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      opacity: 0;
+      transform: translateY(15px);
+    }
+
+    .tag-badge {
+      background: rgba(22, 27, 38, 0.75);
+      border: 1px solid rgba(0, 229, 255, 0.35);
+      color: #e2e8f0;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      backdrop-filter: blur(8px);
+    }
+
+    /* Subtitle & Narration Box */
+    .footer-bar {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .narration-box {
+      background: rgba(14, 17, 24, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 2px solid #ff3b3b;
+      padding: 16px 24px;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 20px rgba(255, 40, 40, 0.15);
+      backdrop-filter: blur(12px);
+      max-width: 1050px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .narration-text {
+      font-size: 20px;
+      font-weight: 500;
+      line-height: 1.45;
+      color: #f1f5f9;
+      text-align: center;
+    }
+
+    .portrait .narration-text {
+      font-size: 18px;
+      line-height: 1.4;
+    }
+
+    .word-highlight {
+      color: #ffffff;
+      font-weight: 700;
+      background: linear-gradient(180deg, transparent 60%, rgba(255, 59, 59, 0.45) 60%);
+      padding: 0 4px;
+      border-radius: 2px;
+    }
+
+    .branding-stamp {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: rgba(255, 255, 255, 0.4);
+      text-transform: uppercase;
+      padding: 0 6px;
+    }
+  </style>
+  <script src="../static/vendor/three.min.js"></script>
+</head>
+<body>
+  <div id="stage-container">
+    <canvas id="webgl-canvas"></canvas>
+    <div class="texture-overlay"></div>
+    <div class="vignette-overlay"></div>
+
+    <div id="ui-layer">
+      <!-- Top Bar -->
+      <div class="header-bar">
+        <div class="badge-card" id="scene-badge">ACT 01 // SCENE BLUEPRINT</div>
+        <div class="progress-pill" id="scene-progress">STEP 1 OF 3</div>
+      </div>
+
+      <!-- Center Hero Typography -->
+      <div class="center-hero">
+        <div class="hero-kicker" id="hero-kicker">3D KINETIC ARCHITECTURE</div>
+        <div class="hero-title" id="hero-title">Visual Scene Synthesis</div>
+        <div class="hero-tags" id="hero-tags">
+          <span class="tag-badge">TACTILE 3D STAGE</span>
+          <span class="tag-badge">THREE.JS ENGINE</span>
+          <span class="tag-badge">60 FPS MASTER</span>
+        </div>
+      </div>
+
+      <!-- Bottom Narration -->
+      <div class="footer-bar">
+        <div class="narration-box" id="narration-card">
+          <div class="narration-text" id="narration-text">Narration content dynamically synchronized with audio cadence...</div>
+        </div>
+        <div class="branding-stamp">
+          <span>CREATOR STUDIO AI // 3D PAPERMORPH</span>
+          <span id="timestamp-clock">00:00.000</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    // State & Variables
+    let scene, camera, renderer;
+    let coreGroup, particleSystem, gridHelper;
+    let floatingNodes = [];
+    let connectingRays = [];
+    let stageWidth = window.innerWidth;
+    let stageHeight = window.innerHeight;
+
+    let sceneConfig = {
+      title: "The Autonomous AI Video Revolution",
+      sceneNumber: 1,
+      totalScenes: 5,
+      subtitle: "Every viral video on YouTube starts with one hidden pattern that 99% of creators completely overlook.",
+      stylePreset: "Educational Explainer",
+      aspectRatio: "16:9",
+      duration: 5.0
+    };
+
+    // Initialize Three.js 3D Kinetic Scene
+    function initThreeJS() {
+      const canvas = document.getElementById('webgl-canvas');
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance"
+      });
+      renderer.setSize(stageWidth, stageHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.25;
+
+      scene = new THREE.Scene();
+
+      // Camera
+      camera = new THREE.PerspectiveCamera(45, stageWidth / stageHeight, 0.1, 1000);
+      camera.position.set(0, 2.5, 12);
+      camera.lookAt(0, 0, 0);
+
+      // Studio Lighting
+      const ambientLight = new THREE.AmbientLight(0x1a202c, 2.2);
+      scene.add(ambientLight);
+
+      // Key Crimson Directional Light
+      const keyLight = new THREE.DirectionalLight(0xff2d3b, 3.5);
+      keyLight.position.set(-6, 8, 8);
+      scene.add(keyLight);
+
+      // Rim Cyan Directional Light
+      const rimLight = new THREE.DirectionalLight(0x00d2ff, 4.0);
+      rimLight.position.set(8, -4, -6);
+      scene.add(rimLight);
+
+      // Core Group
+      coreGroup = new THREE.Group();
+      scene.add(coreGroup);
+
+      // 1. Central 3D Geometric Kinetic Core (Icosahedron + Faceted Wireframe)
+      const coreGeo = new THREE.IcosahedronGeometry(2.4, 1);
+      const coreMat = new THREE.MeshStandardMaterial({
+        color: 0x181e2b,
+        metalness: 0.85,
+        roughness: 0.15,
+        wireframe: false,
+        flatShading: true
+      });
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      coreGroup.add(coreMesh);
+
+      // Glowing Wireframe Cage
+      const wireMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b3b,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.4
+      });
+      const wireMesh = new THREE.Mesh(coreGeo, wireMat);
+      wireMesh.scale.set(1.02, 1.02, 1.02);
+      coreGroup.add(wireMesh);
+
+      // 2. Orbital Rings
+      for (let r = 0; r < 3; r++) {
+        const ringGeo = new THREE.TorusGeometry(3.6 + r * 0.9, 0.035, 16, 100);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: r === 0 ? 0xff2d3b : 0x00e5ff,
+          transparent: true,
+          opacity: 0.65 - r * 0.15
+        });
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        ringMesh.rotation.x = Math.PI / (2 + r);
+        ringMesh.rotation.y = r * 0.8;
+        coreGroup.add(ringMesh);
+      }
+
+      // 3. Floating 3D Tactile Nodes
+      const nodeData = [
+        { pos: [-4.5, 1.8, 1.5], color: 0x00e5ff, size: [1.2, 0.8, 0.25] },
+        { pos: [4.8, 0.8, -1.2], color: 0xff3b3b, size: [1.3, 0.9, 0.25] },
+        { pos: [2.2, 3.4, 2.0], color: 0xffd23f, size: [1.0, 0.7, 0.2] },
+        { pos: [-2.8, -2.6, 0.8], color: 0xa855f7, size: [1.1, 0.75, 0.2] }
+      ];
+
+      nodeData.forEach(n => {
+        const nodeGeo = new THREE.BoxGeometry(n.size[0], n.size[1], n.size[2]);
+        const nodeMat = new THREE.MeshStandardMaterial({
+          color: 0x1a2130,
+          metalness: 0.7,
+          roughness: 0.3
+        });
+        const nodeMesh = new THREE.Mesh(nodeGeo, nodeMat);
+        nodeMesh.position.set(n.pos[0], n.pos[1], n.pos[2]);
+
+        // Accent outline
+        const edgeGeo = new THREE.EdgesGeometry(nodeGeo);
+        const edgeMat = new THREE.LineBasicMaterial({ color: n.color, linewidth: 2 });
+        const edgeLine = new THREE.LineSegments(edgeGeo, edgeMat);
+        nodeMesh.add(edgeLine);
+
+        scene.add(nodeMesh);
+        floatingNodes.push({ mesh: nodeMesh, initialPos: n.pos, speed: Math.random() * 0.5 + 0.5 });
+
+        // Connect beam to core
+        const rayGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(...n.pos)
+        ]);
+        const rayMat = new THREE.LineDashedMaterial({
+          color: n.color,
+          dashSize: 0.4,
+          gapSize: 0.2,
+          transparent: true,
+          opacity: 0.35
+        });
+        const rayLine = new THREE.Line(rayGeo, rayMat);
+        rayLine.computeLineDistances();
+        scene.add(rayLine);
+        connectingRays.push(rayLine);
+      });
+
+      // 4. 3D Floating Particle Field
+      const particleCount = 450;
+      const particleGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(particleCount * 3);
+      const colors = new Float32Array(particleCount * 3);
+
+      for (let i = 0; i < particleCount; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 30;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 20;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 20;
+
+        // Mix crimson and cool cyan stars
+        if (Math.random() > 0.4) {
+          colors[i * 3] = 0.0; colors[i * 3 + 1] = 0.85; colors[i * 3 + 2] = 1.0;
+        } else {
+          colors[i * 3] = 1.0; colors[i * 3 + 1] = 0.2; colors[i * 3 + 2] = 0.25;
+        }
+      }
+
+      particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const particleMat = new THREE.PointsMaterial({
+        size: 0.09,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending
+      });
+
+      particleSystem = new THREE.Points(particleGeo, particleMat);
+      scene.add(particleSystem);
+
+      // 5. Perspective Floor Grid
+      gridHelper = new THREE.GridHelper(40, 40, 0xff2d3b, 0x1f2638);
+      gridHelper.position.y = -5.0;
+      gridHelper.material.opacity = 0.25;
+      gridHelper.material.transparent = true;
+      scene.add(gridHelper);
+    }
+
+    // Configure Scene from Outside
+    window.initScene = function(cfg) {
+      sceneConfig = Object.assign(sceneConfig, cfg);
+      
+      const container = document.getElementById('stage-container');
+      if (sceneConfig.aspectRatio === "9:16") {
+        container.classList.add('portrait');
+      } else {
+        container.classList.remove('portrait');
+      }
+
+      document.getElementById('scene-badge').textContent = `ACT ${String(sceneConfig.sceneNumber).padStart(2, '0')} // SCENE BLUEPRINT`;
+      document.getElementById('scene-progress').textContent = `STEP ${sceneConfig.sceneNumber} OF ${sceneConfig.totalScenes}`;
+      document.getElementById('hero-title').textContent = sceneConfig.title || "Autonomous Creation";
+
+      if (sceneConfig.subtitle) {
+        document.getElementById('narration-text').textContent = sceneConfig.subtitle;
+      }
+    };
+
+    // Elastic Out Spring Easing
+    function easeOutBack(x) {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    }
+
+    function clamp01(v) {
+      return Math.max(0, Math.min(1, v));
+    }
+
+    // Deterministic Render At Time t (seconds)
+    window.renderAt = function(t, totalDuration) {
+      totalDuration = totalDuration || sceneConfig.duration || 5.0;
+      const progress = clamp01(t / totalDuration);
+
+      // 1. Three.js Camera Cinematic Orbit & Push
+      const angle = (t * 0.18) - 0.4;
+      const camDist = 11.5 - (progress * 1.8);
+      camera.position.x = Math.sin(angle) * camDist;
+      camera.position.z = Math.cos(angle) * camDist;
+      camera.position.y = 2.2 + Math.sin(t * 0.3) * 0.6;
+      camera.lookAt(0, 0.2, 0);
+
+      // 2. Core 3D Rotation
+      if (coreGroup) {
+        coreGroup.rotation.y = t * 0.55;
+        coreGroup.rotation.x = Math.sin(t * 0.4) * 0.35;
+        coreGroup.rotation.z = Math.cos(t * 0.25) * 0.2;
+      }
+
+      // 3. Floating Nodes Oscillation
+      floatingNodes.forEach((node, idx) => {
+        const osc = Math.sin(t * 1.5 + idx) * 0.35;
+        node.mesh.position.y = node.initialPos[1] + osc;
+        node.mesh.rotation.y = t * 0.4 + idx;
+        node.mesh.rotation.x = Math.sin(t * 0.6) * 0.2;
+      });
+
+      // 4. Particle Field Drift
+      if (particleSystem) {
+        particleSystem.rotation.y = t * 0.04;
+        particleSystem.rotation.x = t * 0.02;
+      }
+
+      // 5. Grid Drift
+      if (gridHelper) {
+        gridHelper.position.z = (t * 0.8) % 1.0;
+      }
+
+      // Render Three.js
+      renderer.render(scene, camera);
+
+      // 6. UI Kinetic Typography Timing
+      const kickerEl = document.getElementById('hero-kicker');
+      const titleEl = document.getElementById('hero-title');
+      const tagsEl = document.getElementById('hero-tags');
+      const narrationCard = document.getElementById('narration-card');
+
+      // Kicker entrance (0.0s - 0.5s)
+      const kProg = clamp01(t / 0.5);
+      kickerEl.style.opacity = kProg;
+      kickerEl.style.transform = `translateY(${(1 - easeOutBack(kProg)) * 20}px)`;
+
+      // Title entrance (0.2s - 0.8s)
+      const tProg = clamp01((t - 0.2) / 0.6);
+      titleEl.style.opacity = tProg;
+      titleEl.style.transform = `translateY(${(1 - easeOutBack(tProg)) * 30}px)`;
+
+      // Tags entrance (0.4s - 1.0s)
+      const tagProg = clamp01((t - 0.4) / 0.6);
+      tagsEl.style.opacity = tagProg;
+      tagsEl.style.transform = `translateY(${(1 - easeOutBack(tagProg)) * 20}px)`;
+
+      // Subtitle Box entrance (0.1s - 0.6s)
+      const nProg = clamp01((t - 0.1) / 0.5);
+      narrationCard.style.opacity = nProg;
+      narrationCard.style.transform = `translateY(${(1 - easeOutBack(nProg)) * 25}px)`;
+
+      // Subtitle Karaoke Word Highlight
+      if (sceneConfig.subtitle) {
+        const words = sceneConfig.subtitle.split(" ");
+        const wordIdx = Math.floor(progress * words.length);
+        const highlighted = words.map((w, i) => {
+          if (i === wordIdx) return `<span class="word-highlight">${w}</span>`;
+          if (i < wordIdx) return `<span style="color: #ffffff">${w}</span>`;
+          return `<span style="color: #94a3b8">${w}</span>`;
+        }).join(" ");
+        document.getElementById('narration-text').innerHTML = highlighted;
+      }
+
+      // Timestamp clock
+      const mins = Math.floor(t / 60);
+      const secs = Math.floor(t % 60);
+      const ms = Math.floor((t % 1) * 1000);
+      document.getElementById('timestamp-clock').textContent = 
+        `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+    };
+
+    // Window Setup
+    window.addEventListener('DOMContentLoaded', () => {
+      initThreeJS();
+      window.renderAt(0.0, sceneConfig.duration);
+    });
+
+    window.addEventListener('resize', () => {
+      stageWidth = window.innerWidth;
+      stageHeight = window.innerHeight;
+      if (camera && renderer) {
+        camera.aspect = stageWidth / stageHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(stageWidth, stageHeight);
+      }
+    });
+  </script>
+</body>
+</html>

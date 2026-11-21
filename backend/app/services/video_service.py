@@ -173,44 +173,61 @@ class VideoService:
         db.commit()
 
         try:
-            # 1. Generate image visual frame with Papermorph tactile graphics
             project = db.query(VideoProject).filter(VideoProject.id == scene.video_project_id).first()
             total_scenes = len(project.scenes) if (project and project.scenes) else 3
             aspect_ratio = project.aspect_ratio if project else "16:9"
-            style_preset = project.style_preset if project else "Educational Explainer"
+            project_title = project.title if project else "Video Scene"
 
-            img_resp = await ai_router.route_image(
-                scene.visual_prompt,
-                options={
-                    "scene_number": scene.scene_number,
-                    "total_scenes": total_scenes,
-                    "subtitle_text": scene.subtitle_text or (scene.narration[:70] if scene.narration else ""),
-                    "aspect_ratio": aspect_ratio,
-                    "style_preset": style_preset
-                }
-            )
-            scene.reference_image_url = img_resp.image_url
-
-            # 2. Generate voiceover narration if text exists
+            # 1. Generate voiceover narration if text exists first to determine audio length
             audio_path = None
             if scene.narration:
                 audio_resp = await ai_router.route_audio(scene.narration)
                 scene.audio_url = audio_resp.audio_url
                 audio_path = audio_resp.file_path
                 scene.duration_seconds = audio_resp.duration_seconds
+            else:
+                scene.duration_seconds = max(3.0, scene.duration_seconds or 4.0)
 
-            # 3. Render scene video clip using FFmpeg
-            rendered_clip_path = await media_processor.render_scene_clip(
-                image_path=img_resp.file_path,
-                audio_path=audio_path,
-                duration=scene.duration_seconds,
-                subtitle_text=scene.subtitle_text
-            )
-            
-            clip_filename = Path(rendered_clip_path).name
-            scene.generated_video_url = f"/storage/media/{clip_filename}"
+            # 2. Render 2D animated puppet video clip with character, sets & kinetic typography
+            from app.services.media.puppet_video_renderer import puppet_video_renderer
+            try:
+                rendered_clip_path, thumb_path = await puppet_video_renderer.render_scene_clip(
+                    prompt=scene.visual_prompt,
+                    scene_number=scene.scene_number,
+                    total_scenes=total_scenes,
+                    subtitle_text=scene.subtitle_text or (scene.narration[:85] if scene.narration else ""),
+                    audio_path=audio_path,
+                    duration=scene.duration_seconds,
+                    aspect_ratio=aspect_ratio,
+                    title=project_title
+                )
+                clip_filename = Path(rendered_clip_path).name
+                thumb_filename = Path(thumb_path).name
+                scene.reference_image_url = f"/storage/media/{thumb_filename}"
+                scene.generated_video_url = f"/storage/media/{clip_filename}"
+            except Exception as render_err:
+                logger.warning(f"Puppet video renderer failed ({render_err}). Falling back to media processor fallback.")
+                img_resp = await ai_router.route_image(
+                    scene.visual_prompt,
+                    options={
+                        "scene_number": scene.scene_number,
+                        "total_scenes": total_scenes,
+                        "subtitle_text": scene.subtitle_text or (scene.narration[:70] if scene.narration else ""),
+                        "aspect_ratio": aspect_ratio,
+                        "style_preset": project.style_preset if project else "Educational Explainer"
+                    }
+                )
+                scene.reference_image_url = img_resp.image_url
+                rendered_clip_path = await media_processor.render_scene_clip(
+                    image_path=img_resp.file_path,
+                    audio_path=audio_path,
+                    duration=scene.duration_seconds,
+                    subtitle_text=scene.subtitle_text
+                )
+                clip_filename = Path(rendered_clip_path).name
+                scene.generated_video_url = f"/storage/media/{clip_filename}"
+
             scene.status = "COMPLETED"
-            
             db.commit()
             db.refresh(scene)
             return scene
