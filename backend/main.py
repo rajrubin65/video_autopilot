@@ -33,5 +33,7 @@ if __name__ == "__main__":
         host=host,
         port=port,
         reload=True,
+        reload_dirs=[str(backend_dir / "app")],
+        reload_excludes=["*.mp4", "*.jpg", "*.wav", "*.mp3", "*.db", "*.db-wal", "*.db-shm", "*.log", "storage/*", ".git/*"],
         app_dir=str(backend_dir)
     )
