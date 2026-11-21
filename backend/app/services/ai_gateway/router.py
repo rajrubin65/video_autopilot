@@ -9,6 +9,7 @@ from app.services.ai_gateway.adapters.antigravity_cli import AntigravityCLIAdapt
 from app.services.ai_gateway.adapters.gemini_adapter import GeminiAPIAdapter
 from app.services.ai_gateway.adapters.grok_adapter import GrokAPIAdapter
 from app.services.ai_gateway.adapters.mock_adapter import MockAIAdapter
+from app.services.ai_gateway.adapters.edge_tts_adapter import EdgeTTSAdapter
 
 logger = logging.getLogger("creator_studio.ai_router")
 
@@ -25,6 +26,7 @@ class AIGatewayRouter:
         self.gemini_adapter = GeminiAPIAdapter()
         self.grok_adapter = GrokAPIAdapter()
         self.mock_adapter = MockAIAdapter()
+        self.edge_tts_adapter = EdgeTTSAdapter()
 
         # Primary Active Provider
         self.active_llm_provider: str = "antigravity_cli"
@@ -53,6 +55,7 @@ class AIGatewayRouter:
             "mock": self.mock_adapter,
         }
         self.audio_providers: Dict[str, AudioProvider] = {
+            "edge_tts": self.edge_tts_adapter,
             "mock": self.mock_adapter,
         }
 
@@ -121,6 +124,7 @@ class AIGatewayRouter:
             "antigravity_cli": await self.cli_adapter.health_check(),
             "gemini": await self.gemini_adapter.health_check(),
             "grok": await self.grok_adapter.health_check(),
+            "edge_tts": await self.edge_tts_adapter.health_check(),
             "mock": await self.mock_adapter.health_check(),
         }
 
@@ -162,8 +166,12 @@ class AIGatewayRouter:
         return await provider.generate_video(prompt, options)
 
     async def route_audio(self, text: str, voice_id: Optional[str] = None, preferred_provider: Optional[str] = None, options: Optional[Dict[str, Any]] = None) -> AudioResponse:
-        provider_key = preferred_provider or "mock"
-        provider = self.audio_providers.get(provider_key, self.mock_adapter)
-        return await provider.generate_audio(text, voice_id, options)
+        provider_key = preferred_provider or "edge_tts"
+        provider = self.audio_providers.get(provider_key, self.edge_tts_adapter)
+        try:
+            return await provider.generate_audio(text, voice_id, options)
+        except Exception as e:
+            logger.warning(f"Audio provider '{provider_key}' failed ({e}). Falling back to mock audio generator.")
+            return await self.mock_adapter.generate_audio(text, voice_id, options)
 
 ai_router = AIGatewayRouter()

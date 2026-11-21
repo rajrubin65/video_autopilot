@@ -58,7 +58,9 @@ async def generate_scene_endpoint(scene_id: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Scene generation failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Scene generation failed: {type(e).__name__}: {str(e)}")
 
 @router.post("/projects/{project_id}/render", response_model=VideoProjectResponse)
 async def render_project_endpoint(project_id: str, db: Session = Depends(get_db)):
@@ -67,4 +69,6 @@ async def render_project_endpoint(project_id: str, db: Session = Depends(get_db)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Rendering failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Rendering failed: {type(e).__name__}: {str(e)}")

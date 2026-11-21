@@ -43,6 +43,13 @@ export const VideoCard: React.FC<VideoCardProps> = ({ trend, onAnalyze, viewMode
               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FF0000]/20 text-[#FF4E45] border border-[#FF0000]/30">
                 {trend.trend_score.toFixed(1)} SCORE
               </span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                trend.format === 'Shorts'
+                  ? 'bg-[#FF0000] text-white border-[#FF0000]'
+                  : 'bg-[#272727] text-[#AAAAAA] border-[#3F3F3F]'
+              }`}>
+                {trend.format === 'Shorts' ? '⚡ SHORTS' : trend.format}
+              </span>
               <span className="text-xs text-[#AAAAAA]">{trend.category}</span>
               <span className="text-xs text-[#717171]">• {trend.region}</span>
             </div>
@@ -114,8 +121,12 @@ export const VideoCard: React.FC<VideoCardProps> = ({ trend, onAnalyze, viewMode
           </span>
         </div>
         {/* Format Badge top-right */}
-        <span className="absolute top-2 right-2 bg-[#272727]/90 text-[10px] font-medium px-2 py-0.5 rounded text-[#E0E0E0] border border-[#3F3F3F]">
-          {trend.format}
+        <span className={`absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded border ${
+          trend.format === 'Shorts'
+            ? 'bg-[#FF0000] text-white border-[#FF0000] shadow'
+            : 'bg-[#272727]/90 text-[#E0E0E0] border-[#3F3F3F]'
+        }`}>
+          {trend.format === 'Shorts' ? '⚡ SHORTS' : trend.format}
         </span>
       </div>
 

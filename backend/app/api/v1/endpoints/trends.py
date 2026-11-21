@@ -15,25 +15,88 @@ async def get_trends(
     platform: Optional[str] = None,
     format: Optional[str] = None,
     region: Optional[str] = None,
+    search: Optional[str] = None,
     date_preset: Optional[str] = None,  # "24h", "7d", "30d", "all"
     sort_by: str = Query("trend_score", pattern="^(trend_score|view_count|velocity_score|published_at)$"),
     db: Session = Depends(get_db)
 ):
     query = db.query(Trend).filter(Trend.is_mock == False)
+    search_term = search.strip() if search else None
 
-    # If no live trends yet, sync live in real-time immediately
+    # If search keyword/hashtag is provided, auto-fetch and sync if not already in DB
+    if search_term:
+        existing_matches = query.filter(
+            (Trend.title.ilike(f"%{search_term}%")) |
+            (Trend.category.ilike(f"%{search_term}%")) |
+            (Trend.channel_title.ilike(f"%{search_term}%"))
+        ).count()
+        if existing_matches == 0:
+            await trend_service.sync_live_youtube_trends(
+                db,
+                query=search_term,
+                region=region if (region and region != "All") else "US",
+                format_type=format if (format and format != "All") else None,
+                category=category if (category and category != "All") else None,
+                limit=15
+            )
+            query = db.query(Trend).filter(Trend.is_mock == False)
+
+    # Initial live sync if DB is completely empty
     if query.count() == 0:
-        await trend_service.sync_live_youtube_trends(db)
+        await trend_service.sync_live_youtube_trends(
+            db,
+            query=search_term,
+            region=region if (region and region != "All") else "US",
+            format_type=format if (format and format != "All") else None,
+            category=category if (category and category != "All") else None
+        )
         query = db.query(Trend).filter(Trend.is_mock == False)
 
+    # Apply platform & format filters
+    filtered_query = query
+    if search_term:
+        filtered_query = filtered_query.filter(
+            (Trend.title.ilike(f"%{search_term}%")) |
+            (Trend.category.ilike(f"%{search_term}%")) |
+            (Trend.channel_title.ilike(f"%{search_term}%"))
+        )
     if category and category != "All":
-        query = query.filter(Trend.category == category)
+        filtered_query = filtered_query.filter(Trend.category == category)
     if platform and platform != "All":
-        query = query.filter(Trend.platform == platform)
+        filtered_query = filtered_query.filter(Trend.platform == platform)
     if format and format != "All":
-        query = query.filter(Trend.format == format)
+        filtered_query = filtered_query.filter(Trend.format == format)
     if region and region != "All":
-        query = query.filter(Trend.region == region)
+        filtered_query = filtered_query.filter(Trend.region == region)
+
+    # If the requested filter has 0 results, trigger an on-demand live sync for this exact slice!
+    if filtered_query.count() == 0:
+        await trend_service.sync_live_youtube_trends(
+            db,
+            query=search_term,
+            region=region if (region and region != "All") else "US",
+            format_type=format if (format and format != "All") else None,
+            category=category if (category and category != "All") else None,
+            limit=15
+        )
+        # Re-apply filters
+        filtered_query = db.query(Trend).filter(Trend.is_mock == False)
+        if search_term:
+            filtered_query = filtered_query.filter(
+                (Trend.title.ilike(f"%{search_term}%")) |
+                (Trend.category.ilike(f"%{search_term}%")) |
+                (Trend.channel_title.ilike(f"%{search_term}%"))
+            )
+        if category and category != "All":
+            filtered_query = filtered_query.filter(Trend.category == category)
+        if platform and platform != "All":
+            filtered_query = filtered_query.filter(Trend.platform == platform)
+        if format and format != "All":
+            filtered_query = filtered_query.filter(Trend.format == format)
+        if region and region != "All":
+            filtered_query = filtered_query.filter(Trend.region == region)
+
+    query = filtered_query
 
     now = datetime.now(timezone.utc)
     if date_preset == "24h":
@@ -57,13 +120,23 @@ async def get_trends(
 @router.post("/sync-live", response_model=List[TrendResponse])
 async def sync_live_trends(
     query: Optional[str] = None,
+    region: Optional[str] = None,
+    format: Optional[str] = None,
+    category: Optional[str] = None,
     limit: int = 15,
     db: Session = Depends(get_db)
 ):
     """
-    Fetches the newest real-time trending videos directly from YouTube.
+    Fetches the newest real-time trending videos directly from YouTube with full filter targeting.
     """
-    return await trend_service.sync_live_youtube_trends(db, query=query, limit=limit)
+    return await trend_service.sync_live_youtube_trends(
+        db,
+        query=query,
+        region=region if (region and region != "All") else "US",
+        format_type=format if (format and format != "All") else None,
+        category=category if (category and category != "All") else None,
+        limit=limit
+    )
 
 @router.get("/{trend_id}", response_model=TrendResponse)
 def get_trend_by_id(trend_id: str, db: Session = Depends(get_db)):

@@ -31,7 +31,7 @@ class ScriptService:
         topic = req.topic or (trend.title if trend else "AI Creator Intelligence")
         
         prompt = (
-            f"Generate a comprehensive, structured YouTube video script.\n"
+            f"You are a professional video director and scriptwriter. Write a complete, high-retention video script for:\n"
             f"Topic: {topic}\n"
             f"Target Platform: {req.target_platform}\n"
             f"Format: {req.video_format}\n"
@@ -42,8 +42,9 @@ class ScriptService:
             f"Call to Action: {req.call_to_action}\n"
             f"{channel_context}\n"
             f"{trend_context}\n"
-            f"Additional Instructions: {req.custom_instructions or 'Focus on technical depth and high engagement'}\n"
-            f"Return complete scene-by-scene narration, dialogue, visual directions, audio directions, and SEO tags."
+            f"Additional Instructions: {req.custom_instructions or 'Engaging, technical, cinematic, zero-fluff'}\n\n"
+            f"CRITICAL: Output ONLY a valid JSON object with keys: title, alternative_titles, opening_hook, introduction, ending, description, hashtags, seo_keywords, scenes.\n"
+            f"Each scene in 'scenes' must have: scene_number, narration, visual_description, on_screen_text, transition, estimated_duration_seconds."
         )
 
         resp = await ai_router.route_llm(prompt, task="script_generation")
@@ -52,8 +53,8 @@ class ScriptService:
         script = Script(
             channel_id=req.channel_id,
             trend_id=req.trend_id,
-            title=data.get("title", f"Original Guide: {topic}"),
-            alternative_titles=data.get("alternative_titles", []),
+            title=data.get("title", f"The Truth About {topic}"),
+            alternative_titles=data.get("alternative_titles", [f"Deep Dive: {topic}", f"{topic} Explained"]),
             topic=topic,
             target_platform=req.target_platform,
             video_format=req.video_format,
@@ -64,12 +65,12 @@ class ScriptService:
             narration_perspective="Second / Third Person",
             hook_style=req.hook_style,
             call_to_action=req.call_to_action,
-            opening_hook=data.get("opening_hook", "Every viral video on YouTube starts with one hidden pattern."),
-            introduction=data.get("introduction", "Traditional production takes 40 hours. Here is the modern alternative."),
-            ending=data.get("ending", "The future belongs to creators who automate."),
-            description=data.get("description", "A deep-dive video into autonomous creator architecture."),
-            hashtags=data.get("hashtags", ["#AI", "#CreatorStudio", "#Tech"]),
-            seo_keywords=data.get("seo_keywords", ["video production", "ai agents", "youtube studio"]),
+            opening_hook=data.get("opening_hook", f"What if everything you thought about {topic} was wrong?"),
+            introduction=data.get("introduction", f"Today we analyze the reality behind {topic} and what it means for creators."),
+            ending=data.get("ending", f"The era of {topic} is just beginning. Subscribe for continuous intelligence."),
+            description=data.get("description", f"An in-depth breakdown of {topic}."),
+            hashtags=data.get("hashtags", [f"#{topic.split()[0]}", "#CreatorStudio", "#Tech"]),
+            seo_keywords=data.get("seo_keywords", [topic.lower(), "ai intelligence", "viral strategy"]),
             status="DRAFT"
         )
         db.add(script)
@@ -81,27 +82,27 @@ class ScriptService:
             raw_scenes = [
                 {
                     "scene_number": 1,
-                    "narration": resp.content[:180] if resp.content else "Every viral video on YouTube starts with one hidden pattern.",
-                    "visual_description": f"Dramatic cold-open shot establishing {topic}. Cinematic volumetric lighting.",
-                    "on_screen_text": "THE VIRAL PATTERN EXPOSED",
-                    "transition": "Glitch Cut",
+                    "narration": f"Here is the untold reality behind {topic}.",
+                    "visual_description": f"Dramatic cinematic cold-open establishing {topic} with high contrast studio lighting.",
+                    "on_screen_text": topic[:25].upper(),
+                    "transition": "Cut",
                     "estimated_duration_seconds": 5.0
                 },
                 {
                     "scene_number": 2,
-                    "narration": "Instead of guessing what your audience wants, automated trend engines analyze velocity and emotional triggers.",
-                    "visual_description": "Split screen showing viral video analytics on the left and dynamic AI cards on the right.",
-                    "on_screen_text": "VELOCITY OVER VIEWS",
-                    "transition": "Pan Right",
+                    "narration": f"When analyzing {topic}, the underlying pattern immediately reveals itself.",
+                    "visual_description": f"Dynamic motion graphic sequence showing core data and structural mechanics of {topic}.",
+                    "on_screen_text": "SYSTEM ANALYSIS",
+                    "transition": "Cross Dissolve",
                     "estimated_duration_seconds": 6.0
                 },
                 {
                     "scene_number": 3,
-                    "narration": "Then scenes are routed to specialized visual models, generating 4K cinematic footage with studio narration.",
-                    "visual_description": "Dark studio workstation with high-definition rendering timeline stitching together seamlessly.",
-                    "on_screen_text": "AUTONOMOUS PRODUCTION",
-                    "transition": "Cross Dissolve",
-                    "estimated_duration_seconds": 5.5
+                    "narration": f"Creators who understand {topic} will dominate the algorithm. Follow for more strategic breakdowns.",
+                    "visual_description": f"Cinematic closing perspective with dark studio glow framing {topic}.",
+                    "on_screen_text": "THE VERDICT",
+                    "transition": "Fade to Black",
+                    "estimated_duration_seconds": 5.0
                 }
             ]
         for sc in raw_scenes:

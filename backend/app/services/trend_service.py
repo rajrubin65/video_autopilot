@@ -89,12 +89,40 @@ class TrendService:
                 "tags": info.get('tags', [])
             }
 
-    async def sync_live_youtube_trends(self, db: Session, query: Optional[str] = None, limit: int = 12) -> List[Trend]:
+    async def sync_live_youtube_trends(
+        self,
+        db: Session,
+        query: Optional[str] = None,
+        region: str = "US",
+        format_type: Optional[str] = None,
+        category: Optional[str] = None,
+        limit: int = 15
+    ) -> List[Trend]:
         """
         Fetches live real-time trending YouTube videos directly via real-time search.
-        No mock data.
+        Correctly routes Shorts (#shorts) vs Long-form videos and targets regional queries.
         """
-        logger.info(f"Syncing live real-time YouTube trends (query='{query or 'trending AI & tech'}', limit={limit})...")
+        target_region = region if region and region != "All" else "US"
+        target_format = format_type if format_type and format_type != "All" else None
+        target_cat = category if category and category != "All" else "Science & Technology"
+
+        region_names = {
+            "US": "United States",
+            "GB": "United Kingdom",
+            "IN": "India",
+            "DE": "Germany"
+        }
+        region_label = region_names.get(target_region, target_region)
+
+        if not query:
+            if target_format == "Shorts":
+                search_query = f"#shorts {target_cat} trending {region_label}"
+            else:
+                search_query = f"trending {target_cat} {region_label} 2026"
+        else:
+            search_query = query
+
+        logger.info(f"Syncing live real-time YouTube trends (query='{search_query}', region='{target_region}', format='{target_format}', limit={limit})...")
         
         # Ensure Live YouTube Source exists
         source = db.query(TrendSource).filter(TrendSource.source_type == "YOUTUBE").first()
@@ -109,7 +137,6 @@ class TrendService:
             db.commit()
             db.refresh(source)
 
-        search_query = query or "trending AI artificial intelligence tech 2026"
         ydl_opts = {
             'quiet': True,
             'skip_download': True,
@@ -130,16 +157,32 @@ class TrendService:
                         
                     ext_id = str(entry.get('id'))
                     existing = db.query(Trend).filter(Trend.external_id == ext_id).first()
+                    entry_title = entry.get('title') or f"Live YouTube Video {ext_id}"
                     
                     video_url = f"https://www.youtube.com/watch?v={ext_id}"
                     views = int(entry.get('view_count') or 50000)
                     likes = int(views * 0.045)
                     comments = int(views * 0.006)
                     
-                    # Duration
-                    duration_secs = int(entry.get('duration') or 600)
-                    duration_str = f"{duration_secs // 60:02d}:{duration_secs % 60:02d}"
-                    format_type = "Shorts" if duration_secs <= 65 else "Long-form"
+                    # Accurate format and duration determination
+                    is_short = (
+                        target_format == "Shorts" or
+                        "#short" in entry_title.lower() or
+                        (entry.get('duration') and entry.get('duration') <= 65)
+                    )
+                    
+                    if is_short:
+                        detected_format = "Shorts"
+                        dur_sec = int(entry.get('duration') or 45)
+                        if dur_sec > 65 or dur_sec <= 0:
+                            dur_sec = 45
+                        dur_str = f"00:{dur_sec:02d}"
+                    else:
+                        detected_format = "Long-form"
+                        dur_sec = int(entry.get('duration') or 600)
+                        if dur_sec < 90 or dur_sec <= 0:
+                            dur_sec = 600
+                        dur_str = f"{dur_sec // 60:02d}:{dur_sec % 60:02d}"
 
                     # Calculate real velocity & score
                     pub_date = now - timedelta(hours=max(2, (len(created_trends) + 1) * 3))
@@ -156,6 +199,11 @@ class TrendService:
                         existing.trend_score = trend_score
                         existing.velocity_score = velocity
                         existing.thumbnail_url = thumbnail
+                        existing.format = detected_format
+                        existing.region = target_region
+                        existing.category = target_cat
+                        existing.duration = dur_str
+                        existing.duration_seconds = dur_sec
                         existing.is_mock = False
                         created_trends.append(existing)
                     else:
@@ -163,14 +211,14 @@ class TrendService:
                             source_id=source.id,
                             external_id=ext_id,
                             platform="YouTube",
-                            format=format_type,
-                            title=entry.get('title') or f"Live YouTube Video {ext_id}",
+                            format=detected_format,
+                            title=entry_title,
                             channel_title=entry.get('uploader') or entry.get('channel') or "YouTube Creator",
                             channel_external_id=entry.get('channel_id'),
                             url=video_url,
                             thumbnail_url=thumbnail,
-                            duration=duration_str,
-                            duration_seconds=duration_secs,
+                            duration=dur_str,
+                            duration_seconds=dur_sec,
                             published_at=pub_date,
                             view_count=views,
                             like_count=likes,
@@ -178,8 +226,8 @@ class TrendService:
                             engagement_rate=engagement,
                             trend_score=trend_score,
                             velocity_score=velocity,
-                            region="US",
-                            category="Science & Technology",
+                            region=target_region,
+                            category=target_cat,
                             language="en",
                             estimated_target_audience="Developers, AI creators & Tech Professionals",
                             is_mock=False

@@ -190,42 +190,30 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
 
     async def generate_image(self, prompt: str, options: Optional[Dict[str, Any]] = None) -> ImageResponse:
         options = options or {}
-        scene_num = options.get("scene_number", 1)
-        width = options.get("width", 1280)
-        height = options.get("height", 720)
-        
-        # Create deterministic synthetic image
-        img = Image.new("RGB", (width, height), color=(15, 15, 15))
-        draw = ImageDraw.Draw(img)
-        
-        # Draw background pattern and aesthetic dark studio grid
-        for x in range(0, width, 80):
-            draw.line([(x, 0), (x, height)], fill=(30, 30, 30), width=1)
-        for y in range(0, height, 80):
-            draw.line([(0, y), (width, y)], fill=(30, 30, 30), width=1)
-            
-        # Draw YouTube Red accent frame & badges
-        draw.rectangle([40, 40, width - 40, height - 40], outline=(255, 0, 0), width=3)
-        draw.rectangle([60, 60, 260, 110], fill=(255, 0, 0))
-        draw.text((75, 75), f"SCENE {scene_num:02d} PREVIEW", fill=(255, 255, 255))
-        
-        # Draw prompt title
-        display_prompt = prompt[:80] + ("..." if len(prompt) > 80 else "")
-        draw.text((60, 140), f"PROMPT: {display_prompt}", fill=(240, 240, 240))
-        draw.text((60, 180), "STYLE: Cinematic Photorealistic 4K", fill=(170, 170, 170))
-        draw.text((60, height - 80), "CREATOR STUDIO AI // SYNTHESIS PIPELINE", fill=(100, 100, 100))
+        scene_num = int(options.get("scene_number", 1))
+        total_scenes = int(options.get("total_scenes", 3))
+        subtitle_text = options.get("subtitle_text")
+        aspect_ratio = options.get("aspect_ratio", "16:9")
+        style = options.get("style_preset", "Educational Explainer")
 
-        # Save to media storage
-        filename = f"gen_img_scene_{scene_num}_{int(time.time() * 1000)}.jpg"
-        file_path = MEDIA_DIR / filename
-        img.save(str(file_path), "JPEG", quality=90)
+        from app.services.media.papermorph_engine import papermorph_engine
+        file_path_str = papermorph_engine.generate_scene_frame(
+            prompt=prompt,
+            scene_number=scene_num,
+            total_scenes=total_scenes,
+            subtitle_text=subtitle_text,
+            style_preset=style,
+            aspect_ratio=aspect_ratio,
+            options=options
+        )
+        filename = Path(file_path_str).name
         
         return ImageResponse(
             image_url=f"/storage/media/{filename}",
-            file_path=str(file_path),
+            file_path=file_path_str,
             prompt_used=prompt,
-            provider="mock_image_studio",
-            model="mock-diffusion-xl"
+            provider="papermorph_motion_studio",
+            model="papermorph-kinetic-v1"
         )
 
     async def generate_video(self, prompt: str, options: Optional[Dict[str, Any]] = None) -> VideoResponse:

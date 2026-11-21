@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -210,9 +211,19 @@ class AntigravityCLIAdapter(LLMProvider):
 
             output_text = res.stdout.strip()
 
-            # Attempt to extract enclosed JSON for structured tasks
+            # Attempt multi-stage extraction of structured JSON
             structured = None
-            if "{" in output_text and "}" in output_text:
+            codeblock_matches = re.findall(r"```(?:json)?\s*([\s\S]*?)\s*```", output_text, re.DOTALL)
+            for block in codeblock_matches:
+                block = block.strip()
+                if block.startswith("{") and block.endswith("}"):
+                    try:
+                        structured = json.loads(block)
+                        break
+                    except Exception:
+                        pass
+
+            if structured is None and "{" in output_text and "}" in output_text:
                 try:
                     start_idx = output_text.find("{")
                     end_idx = output_text.rfind("}") + 1

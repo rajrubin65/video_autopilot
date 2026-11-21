@@ -56,35 +56,43 @@ class FFmpegMediaProcessor:
         timestamp = int(time.time() * 1000)
         output_filename = f"scene_clip_{timestamp}.mp4"
         output_path = MEDIA_DIR / output_filename
+        abs_img_path = str(Path(image_path).resolve())
+        abs_out_path = str(output_path.resolve())
+
+        # Kinetic camera movement: smooth zoompan filter
+        vf_filter = "zoompan=z='min(zoom+0.0008,1.12)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720,format=yuv420p"
 
         # If audio is present, use it for duration and sync
-        if audio_path and os.path.exists(audio_path):
+        if audio_path and os.path.exists(audio_path) and os.path.getsize(audio_path) > 0:
+            abs_audio_path = str(Path(audio_path).resolve())
             cmd = [
                 self.ffmpeg_path, "-y",
                 "-loop", "1",
-                "-i", image_path,
-                "-i", audio_path,
+                "-framerate", "30",
+                "-i", abs_img_path,
+                "-i", abs_audio_path,
+                "-vf", vf_filter,
                 "-c:v", "libx264",
-                "-tune", "stillimage",
+                "-r", "30",
                 "-c:a", "aac",
                 "-b:a", "192k",
-                "-pix_fmt", "yuv420p",
                 "-shortest",
-                str(output_path)
+                abs_out_path
             ]
         else:
             cmd = [
                 self.ffmpeg_path, "-y",
                 "-loop", "1",
-                "-i", image_path,
-                "-t", str(duration),
+                "-framerate", "30",
+                "-i", abs_img_path,
+                "-t", str(max(2.0, duration)),
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-vf", vf_filter,
                 "-c:v", "libx264",
-                "-tune", "stillimage",
+                "-r", "30",
                 "-c:a", "aac",
                 "-shortest",
-                "-pix_fmt", "yuv420p",
-                str(output_path)
+                abs_out_path
             ]
 
         try:

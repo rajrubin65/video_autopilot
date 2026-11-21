@@ -32,7 +32,14 @@ export const ScriptsPage: React.FC = () => {
     try {
       const data = await api.getScripts();
       setScripts(data);
-      if (data.length > 0 && !selectedScript) {
+      if (trendId) {
+        const matchingScript = data.find(s => s.trend_id === trendId);
+        if (matchingScript) {
+          setSelectedScript(matchingScript);
+        } else {
+          setSelectedScript(null);
+        }
+      } else if (data.length > 0 && !selectedScript) {
         setSelectedScript(data[0]);
       }
     } catch (e) {
@@ -43,10 +50,14 @@ export const ScriptsPage: React.FC = () => {
   useEffect(() => {
     fetchScripts();
     if (trendId) {
+      setSelectedScript(null);
       api.getTrendById(trendId).then((trend) => {
         setSourceTrend(trend);
         setTopic(trend.title);
         setVideoFormat(trend.format);
+        setCustomInstructions(
+          `Inspired by viral trend "${trend.title}" by ${trend.channel_title}. Focus on psychological retention, modern storytelling, and dynamic pacing.`
+        );
       }).catch(console.error);
     }
   }, [trendId]);
@@ -378,6 +389,41 @@ export const ScriptsPage: React.FC = () => {
                   </div>
                 </div>
               </div>
+            </div>
+          ) : sourceTrend ? (
+            <div className="bg-[#1F1F1F] rounded-2xl border border-[#FF0000]/30 p-10 text-center space-y-4 shadow-xl">
+              <div className="w-14 h-14 rounded-2xl bg-[#FF0000]/10 border border-[#FF0000]/20 flex items-center justify-center mx-auto text-[#FF4E45]">
+                <Sparkles className="w-7 h-7" />
+              </div>
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FF4E45] bg-[#FF0000]/10 px-2.5 py-1 rounded-full border border-[#FF0000]/20">
+                  TREND LOADED & READY
+                </span>
+                <h3 className="font-bold text-white text-base mt-2">{sourceTrend.title}</h3>
+                <p className="text-xs text-[#AAAAAA]">
+                  By {sourceTrend.channel_title} • {sourceTrend.category} • {sourceTrend.view_count.toLocaleString()} views
+                </p>
+              </div>
+              <p className="text-xs text-[#C0C0C0] max-w-lg mx-auto">
+                Click below to transform this viral insight into a customized, multi-scene video script with narration, visual prompts, and scene cues.
+              </p>
+              <button
+                onClick={(e) => handleGenerateScript(e as any)}
+                disabled={generating}
+                className="yt-btn-primary py-2.5 px-6 text-xs inline-flex items-center space-x-2 shadow-lg"
+              >
+                {generating ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Synthesizing Scene Blueprint...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Generate Multi-Scene Script Now</span>
+                  </>
+                )}
+              </button>
             </div>
           ) : (
             <div className="bg-[#1F1F1F] rounded-2xl border border-[#333333] p-12 text-center space-y-3">

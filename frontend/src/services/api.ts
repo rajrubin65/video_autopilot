@@ -23,15 +23,23 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   // Trends
-  getTrends: (params?: { category?: string; platform?: string; format?: string; region?: string; date_preset?: string; sort_by?: string }) => {
+  getTrends: (params?: { category?: string; platform?: string; format?: string; region?: string; date_preset?: string; sort_by?: string; search?: string }) => {
     const query = new URLSearchParams(params as any).toString();
     return fetchJSON<Trend[]>(`/trends${query ? `?${query}` : ''}`);
   },
   getTrendById: (id: string) => fetchJSON<Trend>(`/trends/${id}`),
-  syncLiveTrends: (query?: string, limit?: number) => {
+  syncLiveTrends: (options?: { query?: string; region?: string; format?: string; category?: string; limit?: number } | string, limit?: number) => {
     const params = new URLSearchParams();
-    if (query) params.append('query', query);
-    if (limit) params.append('limit', limit.toString());
+    if (typeof options === 'string') {
+      if (options) params.append('query', options);
+      if (limit) params.append('limit', limit.toString());
+    } else if (options) {
+      if (options.query) params.append('query', options.query);
+      if (options.region && options.region !== 'All') params.append('region', options.region);
+      if (options.format && options.format !== 'All') params.append('format', options.format);
+      if (options.category && options.category !== 'All') params.append('category', options.category);
+      if (options.limit) params.append('limit', options.limit.toString());
+    }
     return fetchJSON<Trend[]>(`/trends/sync-live?${params.toString()}`, { method: 'POST' });
   },
   analyzeTrend: (id: string) => fetchJSON<TrendAnalysis>(`/trends/${id}/analyze`, { method: 'POST' }),

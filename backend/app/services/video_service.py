@@ -173,8 +173,22 @@ class VideoService:
         db.commit()
 
         try:
-            # 1. Generate image visual frame
-            img_resp = await ai_router.route_image(scene.visual_prompt, options={"scene_number": scene.scene_number})
+            # 1. Generate image visual frame with Papermorph tactile graphics
+            project = db.query(VideoProject).filter(VideoProject.id == scene.video_project_id).first()
+            total_scenes = len(project.scenes) if (project and project.scenes) else 3
+            aspect_ratio = project.aspect_ratio if project else "16:9"
+            style_preset = project.style_preset if project else "Educational Explainer"
+
+            img_resp = await ai_router.route_image(
+                scene.visual_prompt,
+                options={
+                    "scene_number": scene.scene_number,
+                    "total_scenes": total_scenes,
+                    "subtitle_text": scene.subtitle_text or (scene.narration[:70] if scene.narration else ""),
+                    "aspect_ratio": aspect_ratio,
+                    "style_preset": style_preset
+                }
+            )
             scene.reference_image_url = img_resp.image_url
 
             # 2. Generate voiceover narration if text exists
