@@ -11,28 +11,63 @@ import {
 export const ScriptsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const trendId = searchParams.get('trend_id');
+  const scriptIdParam = searchParams.get('script_id');
   const navigate = useNavigate();
-  const { currentChannel } = useStudioStore();
+  const {
+    currentChannel,
+    selectedScript,
+    setSelectedScript,
+    scriptGenerating: generating,
+    scriptGeneratingTopic,
+    scriptError,
+    scriptFormDraft,
+    setScriptFormDraft,
+    startScriptGeneration,
+  } = useStudioStore();
 
   const [scripts, setScripts] = useState<Script[]>([]);
-  const [selectedScript, setSelectedScript] = useState<Script | null>(null);
   const [sourceTrend, setSourceTrend] = useState<Trend | null>(null);
-  
-  // Generation Form State
-  const [topic, setTopic] = useState('');
-  const [targetPlatform, setTargetPlatform] = useState('YouTube');
-  const [videoFormat, setVideoFormat] = useState('Long-form');
-  const [targetDuration, setTargetDuration] = useState('10 min');
-  const [tone, setTone] = useState('Cinematic & Authoritative');
-  const [customInstructions, setCustomInstructions] = useState('');
-  const [generating, setGenerating] = useState(false);
   const [activeTab, setActiveTab] = useState<'editor' | 'library'>('editor');
+
+  const {
+    topic,
+    targetPlatform,
+    videoFormat,
+    targetDuration,
+    language,
+    tone,
+    customInstructions,
+  } = scriptFormDraft;
+
+  const setTopic = (v: string) => setScriptFormDraft({ topic: v });
+  const setTargetPlatform = (v: string) => setScriptFormDraft({ targetPlatform: v });
+  const setVideoFormat = (v: string) => setScriptFormDraft({ videoFormat: v });
+  const setTargetDuration = (v: string) => setScriptFormDraft({ targetDuration: v });
+  const setLanguage = (v: string) => setScriptFormDraft({ language: v });
+  const setTone = (v: string) => setScriptFormDraft({ tone: v });
+  const setCustomInstructions = (v: string) => setScriptFormDraft({ customInstructions: v });
 
   const fetchScripts = async () => {
     try {
       const data = await api.getScripts();
       setScripts(data);
-      if (trendId) {
+      if (scriptIdParam) {
+        const targetScript =
+          data.find((s) => s.id === scriptIdParam) ||
+          (await api.getScriptById(scriptIdParam).catch(() => null));
+        if (targetScript) {
+          setSelectedScript(targetScript);
+          setActiveTab('editor');
+          setScriptFormDraft({
+            topic: targetScript.topic || targetScript.title,
+            targetPlatform: targetScript.target_platform || 'YouTube',
+            videoFormat: targetScript.video_format || 'Long-form',
+            targetDuration: targetScript.target_duration || '10 min',
+            language: targetScript.language || 'en',
+            tone: targetScript.tone || 'Cinematic & Authoritative',
+          });
+        }
+      } else if (trendId) {
         const matchingScript = data.find(s => s.trend_id === trendId);
         if (matchingScript) {
           setSelectedScript(matchingScript);
@@ -49,40 +84,41 @@ export const ScriptsPage: React.FC = () => {
 
   useEffect(() => {
     fetchScripts();
-    if (trendId) {
+    if (trendId && !scriptIdParam) {
       setSelectedScript(null);
       api.getTrendById(trendId).then((trend) => {
         setSourceTrend(trend);
         setTopic(trend.title);
         setVideoFormat(trend.format);
+        const isMl =
+          (trend.language || '').toLowerCase().startsWith('ml') ||
+          /[\u0D00-\u0D7F]/.test(trend.title || '');
+        if (isMl) {
+          setLanguage('ml');
+        }
         setCustomInstructions(
           `Inspired by viral trend "${trend.title}" by ${trend.channel_title}. Focus on psychological retention, modern storytelling, and dynamic pacing.`
         );
       }).catch(console.error);
     }
-  }, [trendId]);
+  }, [trendId, scriptIdParam]);
 
   const handleGenerateScript = async (e: React.FormEvent) => {
     e.preventDefault();
-    setGenerating(true);
-    try {
-      const newScript = await api.generateScript({
-        trend_id: trendId || undefined,
-        topic: topic || 'The Autonomous AI Video Revolution',
-        channel_id: currentChannel?.id,
-        target_platform: targetPlatform,
-        video_format: videoFormat,
-        target_duration: targetDuration,
-        tone: tone,
-        custom_instructions: customInstructions,
-      });
-      setSelectedScript(newScript);
+    const newScript = await startScriptGeneration({
+      trend_id: trendId || undefined,
+      topic: topic || 'The Autonomous AI Video Revolution',
+      channel_id: currentChannel?.id,
+      target_platform: targetPlatform,
+      video_format: videoFormat,
+      target_duration: targetDuration,
+      language: language,
+      tone: tone,
+      custom_instructions: customInstructions,
+    });
+    if (newScript) {
       fetchScripts();
       setActiveTab('editor');
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setGenerating(false);
     }
   };
 
@@ -143,6 +179,23 @@ export const ScriptsPage: React.FC = () => {
         </div>
       </div>
 
+      {generating && (
+        <div className="bg-[#3EA6FF]/10 border border-[#3EA6FF]/40 rounded-xl px-4 py-3 flex items-center justify-between text-xs text-white">
+          <div className="flex items-center space-x-2.5">
+            <Sparkles className="w-4 h-4 text-[#3EA6FF] animate-spin" />
+            <span>
+              Generating script for <strong>{scriptGeneratingTopic || 'your topic'}</strong> in the background — you can switch screens and come back anytime.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {scriptError && (
+        <div className="bg-[#FF0000]/10 border border-[#FF0000]/40 rounded-xl px-4 py-2.5 text-xs text-[#FF8A8A]">
+          {scriptError}
+        </div>
+      )}
+
       {/* Main Workspace Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Script Configuration & Generator (4 Cols) */}
@@ -168,7 +221,13 @@ export const ScriptsPage: React.FC = () => {
                 type="text"
                 required
                 value={topic}
-                onChange={(e) => setTopic(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTopic(val);
+                  if (/[\u0D00-\u0D7F]/.test(val)) {
+                    setLanguage('ml');
+                  }
+                }}
                 placeholder="e.g. How Autonomous AI Swarms Are Replacing Video Editors"
                 className="w-full bg-[#121212] border border-[#383838] rounded-xl px-3 py-2 text-xs text-white placeholder-[#717171] focus:outline-none focus:border-[#FF0000]"
               />
@@ -218,7 +277,7 @@ export const ScriptsPage: React.FC = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="text-[#AAAAAA] font-medium">Tone & Style</label>
+                <label className="text-[#AAAAAA] font-medium">Tone & Story</label>
                 <select
                   value={tone}
                   onChange={(e) => setTone(e.target.value)}
@@ -228,8 +287,35 @@ export const ScriptsPage: React.FC = () => {
                   <option value="High-Energy Fast Paced">High-Energy Fast Paced</option>
                   <option value="Documentary Explainer">Documentary Explainer</option>
                   <option value="Technical Deep-Dive">Technical Deep-Dive</option>
+                  <option value="Story Mode">Story Mode (Narrative Arc)</option>
+                  <option value="Clone">Clone (Match Source Tone & Presentation)</option>
                 </select>
+                {tone === 'Story Mode' && (
+                  <p className="text-[10px] text-[#3EA6FF] pt-0.5">
+                    Generates a character-driven story arc with setup, rising conflict, climax, and resolution.
+                  </p>
+                )}
+                {tone === 'Clone' && (
+                  <p className="text-[10px] text-[#3EA6FF] pt-0.5">
+                    {sourceTrend
+                      ? `Clones the exact tone, hook, and presentation of "${sourceTrend.title}" (${sourceTrend.channel_title}).`
+                      : 'Clones the exact tone and presentation style from your linked trend or custom instructions.'}
+                  </p>
+                )}
               </div>
+            </div>
+
+            {/* Language */}
+            <div className="space-y-1">
+              <label className="text-[#AAAAAA] font-medium">Script & Audio Language</label>
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="w-full bg-[#121212] border border-[#383838] rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#FF0000]"
+              >
+                <option value="en">English (en-US)</option>
+                <option value="ml">Malayalam (മലയാളം - ml-IN)</option>
+              </select>
             </div>
 
             {/* Custom Instructions */}
@@ -355,10 +441,29 @@ export const ScriptsPage: React.FC = () => {
                         <p className="text-xs text-[#F1F1F1] leading-relaxed">{scene.narration}</p>
                       </div>
 
-                      {/* Visual Direction */}
-                      <div className="space-y-1 bg-[#1A1A1A] p-2.5 rounded-lg border border-[#2F2F2F]">
+                      {/* Visual Direction & Choreography */}
+                      <div className="space-y-1.5 bg-[#1A1A1A] p-2.5 rounded-lg border border-[#2F2F2F]">
                         <span className="text-[10px] uppercase font-bold text-[#2BA640]">Visual Prompt / Direction</span>
                         <p className="text-xs text-[#AAAAAA] font-mono leading-relaxed">{scene.visual_description}</p>
+                        {(scene.environment || scene.action || scene.camera_movement) && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1 text-[10px] text-[#CCCCCC]">
+                            {scene.environment && (
+                              <div className="bg-[#121212] px-2 py-1 rounded border border-[#2B2B2B]">
+                                <strong className="text-[#3EA6FF]">Env:</strong> {scene.environment}
+                              </div>
+                            )}
+                            {scene.action && (
+                              <div className="bg-[#121212] px-2 py-1 rounded border border-[#2B2B2B]">
+                                <strong className="text-[#2BA640]">Action:</strong> {scene.action}
+                              </div>
+                            )}
+                            {scene.camera_movement && (
+                              <div className="bg-[#121212] px-2 py-1 rounded border border-[#2B2B2B]">
+                                <strong className="text-[#FF4E45]">Camera:</strong> {scene.camera_movement}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* On Screen Text & SFX */}

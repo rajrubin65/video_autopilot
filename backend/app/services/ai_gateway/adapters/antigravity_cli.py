@@ -198,7 +198,9 @@ class AntigravityCLIAdapter(LLMProvider):
             "--output-format", "text"
         ]
 
-        timeout_secs = float(options.get("timeout", 60.0))
+        task_name = options.get("task", "")
+        default_timeout = 180.0 if task_name == "script_generation" else 120.0
+        timeout_secs = float(options.get("timeout", default_timeout))
 
         try:
             res = await self._run_cli(args, timeout=timeout_secs)

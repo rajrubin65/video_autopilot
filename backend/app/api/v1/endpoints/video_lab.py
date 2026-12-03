@@ -1,5 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.entities import VideoProject, VideoScene
@@ -8,8 +9,80 @@ from app.schemas.all import (
     PromptRefineRequest, PromptRefineResponse, VideoSceneSchema
 )
 from app.services.video_service import video_service
+from app.services.media.opuscar_styles import opuscar_styles
+from app.services.ai_gateway.router import ai_router
 
 router = APIRouter()
+
+class VideoProjectSettingsUpdate(BaseModel):
+    style_preset: Optional[str] = None
+    language: Optional[str] = None
+    voice_id: Optional[str] = None
+    aspect_ratio: Optional[str] = None
+
+@router.get("/styles")
+def get_video_styles():
+    """Returns all 99 Lemo-Opuscar video styles with categories, descriptions, and use cases."""
+    return opuscar_styles.list_styles()
+
+@router.get("/voices")
+def get_video_voices():
+    """Returns available Edge-TTS neural voices including English and Malayalam."""
+    return ai_router.edge_tts_adapter.voice_catalog
+
+@router.patch("/projects/{project_id}", response_model=VideoProjectResponse)
+def update_project_settings(project_id: str, payload: VideoProjectSettingsUpdate, db: Session = Depends(get_db)):
+    project = db.query(VideoProject).filter(VideoProject.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Video project not found")
+    if payload.style_preset is not None:
+        project.style_preset = payload.style_preset
+    if payload.language is not None:
+        project.language = payload.language
+    if payload.voice_id is not None:
+        project.voice_id = payload.voice_id
+    if payload.aspect_ratio is not None:
+        project.aspect_ratio = payload.aspect_ratio
+    db.commit()
+    db.refresh(project)
+    return project
+
+@router.delete("/projects/{project_id}")
+def delete_video_project(project_id: str, db: Session = Depends(get_db)):
+    """Deletes a video project, its scenes, and cleans up rendered media files on disk."""
+    from pathlib import Path
+    from app.core.config import MEDIA_DIR, EXPORTS_DIR
+
+    project = db.query(VideoProject).filter(VideoProject.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Video project not found")
+
+    # Collect local files to clean up safely
+    files_to_remove = []
+    for url in [project.rendered_video_url, project.thumbnail_url]:
+        if url and "/storage/exports/" in url:
+            files_to_remove.append(EXPORTS_DIR / url.split("/storage/exports/")[-1])
+    for sc in project.scenes:
+        for url in [sc.generated_video_url, sc.reference_image_url, sc.audio_url]:
+            if url and "/storage/media/" in url:
+                files_to_remove.append(MEDIA_DIR / url.split("/storage/media/")[-1])
+
+    from app.models.entities import BackgroundJob, PipelineRun, PublishingJob
+    db.query(PublishingJob).filter(PublishingJob.video_project_id == project_id).delete(synchronize_session=False)
+    db.query(BackgroundJob).filter(BackgroundJob.video_project_id == project_id).update({BackgroundJob.video_project_id: None}, synchronize_session=False)
+    db.query(PipelineRun).filter(PipelineRun.video_project_id == project_id).update({PipelineRun.video_project_id: None}, synchronize_session=False)
+
+    db.delete(project)
+    db.commit()
+
+    for fpath in files_to_remove:
+        try:
+            if fpath.exists() and fpath.is_file():
+                fpath.unlink()
+        except Exception:
+            pass
+
+    return {"status": "deleted", "deleted_id": project_id}
 
 @router.get("/projects", response_model=List[VideoProjectResponse])
 def get_video_projects(channel_id: Optional[str] = None, db: Session = Depends(get_db)):
@@ -36,9 +109,16 @@ async def create_video_project(req: VideoProjectCreate, db: Session = Depends(ge
         raise HTTPException(status_code=500, detail=f"Failed to create video project: {str(e)}")
 
 @router.post("/projects/from-script/{script_id}", response_model=VideoProjectResponse)
-async def create_project_from_script_endpoint(script_id: str, db: Session = Depends(get_db)):
+async def create_project_from_script_endpoint(
+    script_id: str,
+    style_preset: Optional[str] = None,
+    voice_id: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
     try:
-        return await video_service.create_project_from_script(script_id, db)
+        return await video_service.create_project_from_script(
+            script_id, db, style_preset=style_preset, voice_id=voice_id
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -63,9 +143,9 @@ async def generate_scene_endpoint(scene_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Scene generation failed: {type(e).__name__}: {str(e)}")
 
 @router.post("/projects/{project_id}/render", response_model=VideoProjectResponse)
-async def render_project_endpoint(project_id: str, db: Session = Depends(get_db)):
+async def render_project_endpoint(project_id: str, force_rebuild: bool = True, db: Session = Depends(get_db)):
     try:
-        return await video_service.render_final_video(project_id, db)
+        return await video_service.render_final_video(project_id, db, force_rebuild=force_rebuild)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

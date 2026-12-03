@@ -32,6 +32,46 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing Creator Studio database tables & WAL mode...")
     Base.metadata.create_all(bind=engine)
     
+    # Safe additive column migration for existing SQLite databases
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            migrations = {
+                "video_projects": [
+                    ("language", "VARCHAR(20) DEFAULT 'en'"),
+                    ("voice_id", "VARCHAR(100)"),
+                    ("master_theme", "JSON"),
+                ],
+                "video_scenes": [
+                    ("environment", "TEXT"),
+                    ("action", "TEXT"),
+                    ("camera_movement", "VARCHAR(255)"),
+                ],
+                "scripts": [
+                    ("master_theme", "JSON"),
+                ],
+                "script_scenes": [
+                    ("environment", "TEXT"),
+                    ("action", "TEXT"),
+                    ("camera_movement", "VARCHAR(255)"),
+                ],
+                "prompt_profiles": [
+                    ("prompt_key", "VARCHAR(120)"),
+                    ("description", "TEXT"),
+                    ("default_template", "TEXT"),
+                    ("is_active", "BOOLEAN DEFAULT 1"),
+                ],
+            }
+            for table, cols_to_add in migrations.items():
+                existing = [row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()]
+                for col_name, col_def in cols_to_add:
+                    if col_name not in existing:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
+            conn.execute(text("UPDATE video_projects SET language = 'en' WHERE language IS NULL"))
+            conn.commit()
+    except Exception as mig_err:
+        logger.warning(f"Non-fatal schema check notice: {mig_err}")
+    
     # Seed default creator channel and trends
     db = SessionLocal()
     try:
@@ -60,10 +100,18 @@ async def lifespan(app: FastAPI):
         # Ingest live real-time trends if empty
         if db.query(Trend).count() == 0:
             await trend_service.sync_live_youtube_trends(db)
+
+        # Sync built-in Markdown prompt catalog
+        from app.services.prompt_registry import prompt_registry
+        prompt_registry.sync_defaults(db)
     finally:
         db.close()
 
+    from app.services.pipeline_service import pipeline_service
+    pipeline_service.start_scheduler()
+
     yield
+    pipeline_service.shutdown_scheduler()
     logger.info("Shutting down Creator Studio services...")
 
 app = FastAPI(

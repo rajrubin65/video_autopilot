@@ -6,6 +6,7 @@ import { TrendsPage } from './pages/Trends/TrendsPage';
 import { IdeasPage } from './pages/Ideas/IdeasPage';
 import { ScriptsPage } from './pages/Scripts/ScriptsPage';
 import { VideoLabPage } from './pages/VideoLab/VideoLabPage';
+import { VideosPage } from './pages/Videos/VideosPage';
 import { EditorPage } from './pages/Editor/EditorPage';
 import { AssetsPage } from './pages/Assets/AssetsPage';
 import { SchedulerPage } from './pages/Scheduler/SchedulerPage';
@@ -14,6 +15,7 @@ import { AnalyticsPage } from './pages/Analytics/AnalyticsPage';
 import { ProvidersPage } from './pages/Providers/ProvidersPage';
 import { PromptsPage } from './pages/Prompts/PromptsPage';
 import { SettingsPage } from './pages/Settings/SettingsPage';
+import { VideoPipelinePage } from './pages/Pipelines/VideoPipelinePage';
 
 export const App: React.FC = () => {
   return (
@@ -25,6 +27,8 @@ export const App: React.FC = () => {
           <Route path="ideas" element={<IdeasPage />} />
           <Route path="scripts" element={<ScriptsPage />} />
           <Route path="video-lab" element={<VideoLabPage />} />
+          <Route path="pipelines" element={<VideoPipelinePage />} />
+          <Route path="videos" element={<VideosPage />} />
           <Route path="editor" element={<EditorPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="scheduler" element={<SchedulerPage />} />

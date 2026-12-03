@@ -85,6 +85,9 @@ class ScriptSceneSchema(BaseModel):
     narration: Optional[str] = None
     dialogue: Optional[str] = None
     visual_description: Optional[str] = None
+    environment: Optional[str] = None
+    action: Optional[str] = None
+    camera_movement: Optional[str] = None
     on_screen_text: Optional[str] = None
     sound_effects: Optional[str] = None
     background_music: Optional[str] = None
@@ -137,6 +140,7 @@ class ScriptResponse(BaseModel):
     description: Optional[str] = None
     hashtags: List[str] = Field(default_factory=list)
     seo_keywords: List[str] = Field(default_factory=list)
+    master_theme: Optional[Dict[str, Any]] = None
     status: str
     scenes: List[ScriptSceneSchema] = Field(default_factory=list)
     created_at: datetime
@@ -167,6 +171,9 @@ class VideoSceneSchema(BaseModel):
     dialogue: Optional[str] = None
     visual_prompt: str
     refined_prompt: Optional[str] = None
+    environment: Optional[str] = None
+    action: Optional[str] = None
+    camera_movement: Optional[str] = None
     reference_image_url: Optional[str] = None
     generated_video_url: Optional[str] = None
     audio_url: Optional[str] = None
@@ -183,17 +190,23 @@ class VideoProjectCreate(BaseModel):
     channel_id: Optional[str] = None
     aspect_ratio: str = "16:9"
     resolution: str = "1080p"
-    style_preset: str = "Cinematic"
+    style_preset: str = "swiss-motion-graphics"
+    language: Optional[str] = "en"
+    voice_id: Optional[str] = None
     raw_prompt: Optional[str] = None
     refined_prompt: Optional[str] = None
 
 class VideoProjectResponse(BaseModel):
     id: str
+    script_id: Optional[str] = None
     title: str
     workflow_type: str
     aspect_ratio: str
     resolution: str
     style_preset: str
+    master_theme: Optional[Dict[str, Any]] = None
+    language: Optional[str] = "en"
+    voice_id: Optional[str] = None
     fps: int
     status: str
     raw_prompt: Optional[str] = None

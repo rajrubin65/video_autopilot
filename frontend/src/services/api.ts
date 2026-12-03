@@ -24,7 +24,15 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
 export const api = {
   // Trends
   getTrends: (params?: { category?: string; platform?: string; format?: string; region?: string; date_preset?: string; sort_by?: string; search?: string }) => {
-    const query = new URLSearchParams(params as any).toString();
+    const searchParams = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') {
+          searchParams.append(k, String(v));
+        }
+      });
+    }
+    const query = searchParams.toString();
     return fetchJSON<Trend[]>(`/trends${query ? `?${query}` : ''}`);
   },
   getTrendById: (id: string) => fetchJSON<Trend>(`/trends/${id}`),
@@ -59,13 +67,25 @@ export const api = {
   approveScript: (id: string) => fetchJSON<Script>(`/scripts/${id}/approve`, { method: 'POST' }),
 
   // Video Lab
+  getVideoStyles: () => fetchJSON<import('../types').VideoStyle[]>(`/video-lab/styles`),
+  getVideoVoices: () => fetchJSON<import('../types').VoiceOption[]>(`/video-lab/voices`),
   getVideoProjects: (channelId?: string) => {
     const query = channelId ? `?channel_id=${channelId}` : '';
     return fetchJSON<VideoProject[]>(`/video-lab/projects${query}`);
   },
   getVideoProjectById: (id: string) => fetchJSON<VideoProject>(`/video-lab/projects/${id}`),
   createVideoProject: (payload: any) => fetchJSON<VideoProject>(`/video-lab/projects`, { method: 'POST', body: JSON.stringify(payload) }),
-  createProjectFromScript: (scriptId: string) => fetchJSON<VideoProject>(`/video-lab/projects/from-script/${scriptId}`, { method: 'POST' }),
+  updateVideoProject: (id: string, payload: { style_preset?: string; language?: string; voice_id?: string; aspect_ratio?: string }) =>
+    fetchJSON<VideoProject>(`/video-lab/projects/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteVideoProject: (id: string) =>
+    fetchJSON<{ status: string; deleted_id: string }>(`/video-lab/projects/${id}`, { method: 'DELETE' }),
+  createProjectFromScript: (scriptId: string, stylePreset?: string, voiceId?: string) => {
+    const params = new URLSearchParams();
+    if (stylePreset) params.append('style_preset', stylePreset);
+    if (voiceId) params.append('voice_id', voiceId);
+    const q = params.toString();
+    return fetchJSON<VideoProject>(`/video-lab/projects/from-script/${scriptId}${q ? `?${q}` : ''}`, { method: 'POST' });
+  },
   refinePrompt: (payload: any) => fetchJSON<any>(`/video-lab/refine-prompt`, { method: 'POST', body: JSON.stringify(payload) }),
   generateScene: (sceneId: string) => fetchJSON<any>(`/video-lab/scenes/${sceneId}/generate`, { method: 'POST' }),
   renderProject: (projectId: string) => fetchJSON<VideoProject>(`/video-lab/projects/${projectId}/render`, { method: 'POST' }),
@@ -84,12 +104,28 @@ export const api = {
   testProviderConnectivity: (key: string) => fetchJSON<any>(`/providers/test-connectivity/${key}`, { method: 'POST' }),
 
   // Prompts
-  getPrompts: (category?: string) => fetchJSON<PromptProfile[]>(`/prompts${category ? `?category=${category}` : ''}`),
+  getPrompts: (category?: string, search?: string) => {
+    const params = new URLSearchParams();
+    if (category && category !== 'All') params.append('category', category);
+    if (search && search.trim()) params.append('search', search.trim());
+    const q = params.toString();
+    return fetchJSON<PromptProfile[]>(`/prompts${q ? `?${q}` : ''}`);
+  },
+  createPrompt: (payload: { name: string; category: string; description?: string; template: string; variables?: string[] }) =>
+    fetchJSON<PromptProfile>(`/prompts`, { method: 'POST', body: JSON.stringify(payload) }),
+  updatePrompt: (id: string, payload: Partial<PromptProfile>) =>
+    fetchJSON<PromptProfile>(`/prompts/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  resetPrompt: (id: string) =>
+    fetchJSON<PromptProfile>(`/prompts/${id}/reset`, { method: 'POST' }),
+  deletePrompt: (id: string) =>
+    fetchJSON<{ deleted: boolean; id: string }>(`/prompts/${id}`, { method: 'DELETE' }),
 
   // Scheduler & Rules
   getSchedules: () => fetchJSON<AutomationSchedule[]>(`/scheduler/schedules`),
   getRules: () => fetchJSON<AutomationRule[]>(`/scheduler/rules`),
-  getNotifications: () => fetchJSON<any[]>(`/scheduler/notifications`),
+  getNotifications: () => fetchJSON<import('../types').NotificationItem[]>(`/scheduler/notifications`),
+  markNotificationRead: (id: string) => fetchJSON<{ ok: boolean }>(`/scheduler/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => fetchJSON<{ ok: boolean }>(`/scheduler/notifications/read-all`, { method: 'POST' }),
 
   // Analytics & Publishing
   getAnalyticsOverview: () => fetchJSON<any>(`/analytics/overview`),
@@ -103,4 +139,41 @@ export const api = {
   // Content Ideas
   getIdeas: () => fetchJSON<any[]>(`/ideas`),
   generateIdeasFromTrends: () => fetchJSON<any[]>(`/ideas/generate-from-trends`, { method: 'POST' }),
+
+  // Video Pipelines
+  getPipelines: () => fetchJSON<import('../types').VideoPipeline[]>(`/pipelines`),
+  createPipeline: (payload: any) =>
+    fetchJSON<import('../types').VideoPipeline>(`/pipelines`, { method: 'POST', body: JSON.stringify(payload) }),
+  updatePipeline: (id: string, payload: any) =>
+    fetchJSON<import('../types').VideoPipeline>(`/pipelines/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deletePipeline: (id: string) =>
+    fetchJSON<{ deleted: boolean; id: string }>(`/pipelines/${id}`, { method: 'DELETE' }),
+  runPipelineNow: (id: string) =>
+    fetchJSON<import('../types').PipelineRun>(`/pipelines/${id}/run`, { method: 'POST' }),
+  getPipelineRuns: (pipelineId?: string) =>
+    fetchJSON<import('../types').PipelineRun[]>(`/pipelines/runs/all${pipelineId ? `?pipeline_id=${pipelineId}` : ''}`),
+  approvePipelineRun: (runId: string, payload: { title?: string; description?: string; hashtags?: string[] }) =>
+    fetchJSON<import('../types').PipelineRun>(`/pipelines/runs/${runId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  rejectPipelineRun: (runId: string, reason?: string) =>
+    fetchJSON<import('../types').PipelineRun>(`/pipelines/runs/${runId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  getPlatformConnections: () =>
+    fetchJSON<import('../types').PlatformConnection[]>(`/pipelines/connections/list`),
+  testPlatformConnection: (payload: { platform: string; credentials_json: Record<string, any> }) =>
+    fetchJSON<{ ok: boolean; account_name?: string; error?: string }>(`/pipelines/connections/test`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  savePlatformConnection: (payload: { platform: string; account_name: string; credentials_json: Record<string, any> }) =>
+    fetchJSON<import('../types').PlatformConnection>(`/pipelines/connections`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deletePlatformConnection: (id: string) =>
+    fetchJSON<{ deleted: boolean; id: string }>(`/pipelines/connections/${id}`, { method: 'DELETE' }),
 };

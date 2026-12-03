@@ -10,7 +10,8 @@ from app.api.v1.endpoints import (
     publishing,
     analytics,
     assets,
-    ideas
+    ideas,
+    pipelines,
 )
 
 api_router = APIRouter()
@@ -25,3 +26,4 @@ api_router.include_router(publishing.router, prefix="/publishing", tags=["publis
 api_router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
 api_router.include_router(assets.router, prefix="/assets", tags=["assets"])
 api_router.include_router(ideas.router, prefix="/ideas", tags=["ideas"])
+api_router.include_router(pipelines.router, prefix="/pipelines", tags=["pipelines"])

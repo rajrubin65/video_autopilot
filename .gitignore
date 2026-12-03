@@ -36,18 +36,28 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Database & Storage
+# Database & Local Media Storage (never commit local DBs, tokens, or rendered media)
+*.db
+*.sqlite
+*.sqlite3
 *.db-shm
 *.db-wal
-storage/media/*.mp4
-storage/media/*.jpg
-storage/media/*.wav
-storage/exports/*.mp4
-storage/exports/*.jpg
+storage/
+backend/storage/
+backend/creator_studio.db
+
+# Local Scratch & Prototype Test Artifacts
+test_*.py
+test_*.html
+test_*.jpg
+test_*.png
+test_*.mp4
+test_*.webm
 
 # Environment & IDE
 .env
-.env.local
+.env.*
+!.env.example
 .vscode/
 .idea/
 *.swp

@@ -32,18 +32,98 @@ class TrendService:
         raw_score = (views_per_hour ** 0.45) * engagement_mult * recency_factor
         return round(min(99.9, max(20.0, raw_score / 12.0)), 1)
 
+    async def extract_real_video_metadata_fast(self, url: str) -> Dict[str, Any]:
+        """
+        Fast async YouTube metadata extraction via httpx + ytInitialPlayerResponse,
+        with non-blocking yt_dlp fallback.
+        """
+        clean_url = (url or "").strip()
+        if not clean_url:
+            raise ValueError("URL cannot be empty")
+
+        import json
+        import re
+        import httpx
+
+        try:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
+                resp = await client.get(
+                    clean_url,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                )
+                if resp.status_code == 200:
+                    pr = None
+                    marker = "var ytInitialPlayerResponse = "
+                    idx = resp.text.find(marker)
+                    if idx != -1:
+                        try:
+                            pr, _ = json.JSONDecoder().raw_decode(resp.text[idx + len(marker):])
+                        except Exception:
+                            pr = None
+                    if pr:
+                        vd = pr.get("videoDetails") or {}
+                        mf = (pr.get("microformat") or {}).get("playerMicroformatRenderer") or {}
+                        vid_id = str(vd.get("videoId") or "")
+                        if vid_id:
+                            dur_secs = int(vd.get("lengthSeconds") or 0)
+                            mins, secs = dur_secs // 60, dur_secs % 60
+                            views = int(vd.get("viewCount") or 0)
+                            likes = int(mf.get("likeCount") or (views * 0.04))
+                            comments = int(views * 0.005)
+                            pub_raw = mf.get("publishDate") or ""
+                            try:
+                                pub_date = datetime.fromisoformat(pub_raw[:10]).replace(tzinfo=timezone.utc) if len(pub_raw) >= 10 else datetime.now(timezone.utc) - timedelta(days=1)
+                            except Exception:
+                                pub_date = datetime.now(timezone.utc) - timedelta(days=1)
+                            is_short = (dur_secs > 0 and dur_secs <= 65) or "/shorts/" in clean_url.lower()
+                            thumbs = (vd.get("thumbnail") or {}).get("thumbnails") or []
+                            thumb_url = thumbs[-1].get("url") if thumbs else f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
+                            return {
+                                "external_id": vid_id,
+                                "title": vd.get("title") or "Live YouTube Video",
+                                "channel_title": vd.get("author") or mf.get("ownerChannelName") or "YouTube Creator",
+                                "channel_external_id": str(vd.get("channelId") or ""),
+                                "url": f"https://www.youtube.com/watch?v={vid_id}",
+                                "thumbnail_url": thumb_url,
+                                "duration": f"{mins:02d}:{secs:02d}",
+                                "duration_seconds": dur_secs,
+                                "published_at": pub_date,
+                                "view_count": views,
+                                "like_count": likes,
+                                "comment_count": comments,
+                                "format": "Shorts" if is_short else "Long-form",
+                                "category": mf.get("category") or "Science & Technology",
+                                "language": "en",
+                                "tags": vd.get("keywords") or [],
+                            }
+        except Exception as e:
+            logger.warning(f"Fast YouTube metadata fetch failed ({type(e).__name__}: {e}); falling back to yt_dlp...")
+
+        return await asyncio.wait_for(asyncio.to_thread(self.extract_real_video_metadata, clean_url), timeout=12.0)
+
     def extract_real_video_metadata(self, url: str) -> Dict[str, Any]:
         """
         Extracts real-time metadata from any live YouTube video or Short URL using yt-dlp.
         """
+        clean_url = (url or "").strip()
+        if not clean_url:
+            raise ValueError("URL cannot be empty")
+
         ydl_opts = {
             'quiet': True,
             'skip_download': True,
             'extract_flat': False,
             'no_warnings': True,
+            'noplaylist': True,
+            'socket_timeout': 6,
         }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+            info = ydl.extract_info(clean_url, download=False)
+            if not info:
+                raise ValueError("No video metadata returned for this URL")
             
             # Format duration
             duration_secs = int(info.get('duration') or 0)
@@ -63,7 +143,7 @@ class TrendService:
             comments = int(info.get('comment_count') or (views * 0.005))
             
             # Determine format
-            is_short = duration_secs > 0 and duration_secs <= 65 or "shorts" in url.lower()
+            is_short = (duration_secs > 0 and duration_secs <= 65) or "/shorts/" in clean_url.lower()
             format_type = "Shorts" if is_short else "Long-form"
 
             # Best available thumbnail
@@ -71,12 +151,15 @@ class TrendService:
             if not thumbnail and info.get('id'):
                 thumbnail = f"https://i.ytimg.com/vi/{info.get('id')}/hqdefault.jpg"
 
+            categories = info.get('categories') or []
+            resolved_category = info.get('category') or (categories[0] if categories else 'Science & Technology')
+
             return {
                 "external_id": str(info.get('id', '')),
                 "title": info.get('title', 'Live YouTube Video'),
                 "channel_title": info.get('uploader') or info.get('channel') or 'YouTube Creator',
                 "channel_external_id": str(info.get('channel_id', '')),
-                "url": info.get('webpage_url') or url,
+                "url": info.get('webpage_url') or clean_url,
                 "thumbnail_url": thumbnail,
                 "duration": duration_str,
                 "duration_seconds": duration_secs,
@@ -85,7 +168,8 @@ class TrendService:
                 "like_count": likes,
                 "comment_count": comments,
                 "format": format_type,
-                "category": info.get('category') or info.get('categories', ['Science & Technology'])[0] if info.get('categories') else 'Science & Technology',
+                "category": resolved_category,
+                "language": info.get('language') or 'en',
                 "tags": info.get('tags', [])
             }
 
@@ -142,14 +226,84 @@ class TrendService:
             'skip_download': True,
             'extract_flat': True,
             'no_warnings': True,
+            'socket_timeout': 8,
         }
 
         created_trends = []
+        entries: List[Dict[str, Any]] = []
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                result = await asyncio.to_thread(ydl.extract_info, f"ytsearch{limit}:{search_query}", download=False)
-                entries = result.get('entries', []) if result else []
+            # Fast primary path: fetch YouTube search results directly via httpx & parse ytInitialData
+            import json
+            import re
+            import httpx
 
+            async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+                yt_resp = await client.get(
+                    "https://www.youtube.com/results",
+                    params={"search_query": search_query},
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                )
+                if yt_resp.status_code == 200:
+                    m = re.search(r"var ytInitialData = (\{.*?\});</script>", yt_resp.text)
+                    if m:
+                        yt_data = json.loads(m.group(1))
+                        sections = (
+                            yt_data.get("contents", {})
+                            .get("twoColumnSearchResultsRenderer", {})
+                            .get("primaryContents", {})
+                            .get("sectionListRenderer", {})
+                            .get("contents", [])
+                        )
+                        for sec in sections:
+                            for item in sec.get("itemSectionRenderer", {}).get("contents", []):
+                                vr = item.get("videoRenderer")
+                                if not vr or not vr.get("videoId"):
+                                    continue
+                                title_runs = vr.get("title", {}).get("runs", [])
+                                title_text = "".join(r.get("text", "") for r in title_runs).strip()
+                                owner_runs = vr.get("ownerText", {}).get("runs", [])
+                                channel_name = owner_runs[0].get("text", "YouTube Creator") if owner_runs else "YouTube Creator"
+                                view_txt = vr.get("viewCountText", {}).get("simpleText", "") or ""
+                                digits = re.sub(r"[^\d]", "", view_txt)
+                                view_num = int(digits) if digits else 50000
+                                len_txt = vr.get("lengthText", {}).get("simpleText", "") or ""
+                                dur_sec = 0
+                                if ":" in len_txt:
+                                    parts = [int(p) for p in len_txt.split(":") if p.isdigit()]
+                                    if len(parts) == 2:
+                                        dur_sec = parts[0] * 60 + parts[1]
+                                    elif len(parts) == 3:
+                                        dur_sec = parts[0] * 3600 + parts[1] * 60 + parts[2]
+                                thumbs = vr.get("thumbnail", {}).get("thumbnails", [])
+                                thumb_url = thumbs[-1].get("url") if thumbs else None
+                                entries.append({
+                                    "id": vr["videoId"],
+                                    "title": title_text,
+                                    "uploader": channel_name,
+                                    "view_count": view_num,
+                                    "duration": dur_sec,
+                                    "thumbnail": thumb_url,
+                                })
+                                if len(entries) >= limit:
+                                    break
+                            if len(entries) >= limit:
+                                break
+        except Exception as http_err:
+            logger.warning(f"Direct YouTube search parse failed ({type(http_err).__name__}: {http_err}); trying yt_dlp fallback...")
+
+        try:
+            if not entries:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    result = await asyncio.wait_for(
+                        asyncio.to_thread(ydl.extract_info, f"ytsearch{limit}:{search_query}", download=False),
+                        timeout=18.0,
+                    )
+                    entries = result.get('entries', []) if result else []
+
+            if entries:
                 now = datetime.now(timezone.utc)
                 for entry in entries:
                     if not entry or not entry.get('id'):
@@ -249,7 +403,7 @@ class TrendService:
                 db.commit()
                 logger.info(f"Successfully synced {len(created_trends)} real-time YouTube trends.")
         except Exception as e:
-            logger.error(f"Error syncing live YouTube trends: {e}")
+            logger.error(f"Error syncing live YouTube trends: {type(e).__name__}: {e}")
             db.rollback()
 
         return created_trends
@@ -264,14 +418,17 @@ class TrendService:
         if existing:
             return existing
 
-        prompt = (
-            f"Analyze the viral strategy for this real YouTube video:\n"
-            f"Title: {trend.title}\n"
-            f"Channel: {trend.channel_title}\n"
-            f"Views: {trend.view_count}\n"
-            f"Category: {trend.category}\n"
-            f"Format: {trend.format}\n"
-            f"Return an in-depth breakdown of the opening hook, content structure, storytelling, and creator recommendations."
+        from app.services.prompt_registry import prompt_registry
+        prompt = prompt_registry.render_prompt(
+            db,
+            "trend_viral_analysis",
+            {
+                "title": trend.title,
+                "channel_title": trend.channel_title,
+                "view_count": trend.view_count,
+                "category": trend.category,
+                "format": trend.format,
+            },
         )
 
         resp = await ai_router.route_llm(prompt, task="trend_analysis")
@@ -304,9 +461,17 @@ class TrendService:
             ]),
             raw_response=data
         )
-        db.add(analysis)
-        db.commit()
-        db.refresh(analysis)
-        return analysis
+        from sqlalchemy.exc import IntegrityError
+        try:
+            db.add(analysis)
+            db.commit()
+            db.refresh(analysis)
+            return analysis
+        except IntegrityError:
+            db.rollback()
+            existing = db.query(TrendAnalysis).filter(TrendAnalysis.trend_id == trend_id).first()
+            if existing:
+                return existing
+            raise
 
 trend_service = TrendService()

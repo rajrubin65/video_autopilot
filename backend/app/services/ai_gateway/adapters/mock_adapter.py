@@ -62,79 +62,161 @@ class MockAIAdapter(LLMProvider, ImageProvider, VideoProvider, AudioProvider):
         await asyncio.sleep(0.05)  # Simulate minimal processing time
 
         if task == "script_generation" or (task == "general" and ("scenes" in prompt.lower() or "script" in prompt.lower())):
-            structured = {
-                "title": "The Autonomous AI Video Revolution: What Creators Need to Know",
-                "alternative_titles": [
-                    "I Let AI Direct My Entire YouTube Channel for 30 Days",
-                    "Stop Editing Manually: The Rise of Agentic Video Studios",
-                    "Why 2026 is the Year Human Creators Upgrade to AI Directorship"
-                ],
-                "opening_hook": "In the next 60 seconds, an AI agent will research a trending topic, write an 8-scene script, and direct a cinematic video. Here is the exact system making it happen.",
-                "introduction": "Traditional content creation takes 40 hours a week. But what happens when you turn your production pipeline into an autonomous swarm?",
-                "scenes": [
-                    {
-                        "scene_number": 1,
-                        "narration": "Every viral video on YouTube starts with one hidden pattern that 99% of creators completely overlook.",
-                        "dialogue": "",
-                        "visual_description": "Extreme close-up of a holographic dashboard scanning trending curves, pulsing in vivid crimson and dark charcoal tones.",
-                        "on_screen_text": "THE VIRAL ALGORITHM EXPOSED",
-                        "sound_effects": "Deep bass drop swoosh, subtle digital data tick",
-                        "background_music": "Tense cinematic synth swell",
-                        "transition": "Glitch Cut",
-                        "estimated_duration_seconds": 4.5
-                    },
-                    {
-                        "scene_number": 2,
-                        "narration": "Instead of guessing what your audience wants, automated trend engines analyze velocity, retention vectors, and emotional triggers in real time.",
-                        "dialogue": "",
-                        "visual_description": "Split screen showing viral video analytics on the left and automated AI decomposition cards on the right.",
-                        "on_screen_text": "VELOCITY > RAW VIEWS",
-                        "sound_effects": "Keyboard clicks, subtle notification chime",
-                        "background_music": "Pulsing modern electronic beat",
-                        "transition": "Pan Right",
-                        "estimated_duration_seconds": 6.0
-                    },
-                    {
-                        "scene_number": 3,
-                        "narration": "Next comes the Script Lab. It decomposes viral structures into multi-act psychological hooks and scene-by-scene audio-visual cues.",
-                        "dialogue": "",
-                        "visual_description": "Smooth camera pan over a script editor where text dynamically formats into modular cinematic scenes.",
-                        "on_screen_text": "STRUCTURED SCRIPT LAB",
-                        "sound_effects": "Page rustle, mechanical click",
-                        "background_music": "Driving tech rhythm",
-                        "transition": "Zoom In",
-                        "estimated_duration_seconds": 5.5
-                    },
-                    {
-                        "scene_number": 4,
-                        "narration": "Then the magic happens: scenes are routed to specialized visual models, generating 4K cinematic footage matched with studio-grade narration.",
-                        "dialogue": "",
-                        "visual_description": "A dark studio with rendering monitors displaying photorealistic 3D cinematic scenes stitching together seamlessly.",
-                        "on_screen_text": "MULTI-MODEL GENERATION",
-                        "sound_effects": "Camera shutter snap, electrical hum",
-                        "background_music": "Epic uplifting chord progression",
-                        "transition": "Cross Dissolve",
-                        "estimated_duration_seconds": 6.5
-                    },
-                    {
-                        "scene_number": 5,
-                        "narration": "If you are ready to build the future of AI video production, clone this architecture and start creating today.",
-                        "dialogue": "",
-                        "visual_description": "Creator sitting before a triple-monitor workstation in a moody studio, smiling as the rendered video completes.",
-                        "on_screen_text": "SUBSCRIBE & ACCESS THE BLUEPRINT",
-                        "sound_effects": "Notification bell chime",
-                        "background_music": "Cinematic outro fade",
-                        "transition": "Fade to Black",
-                        "estimated_duration_seconds": 5.0
-                    }
-                ],
-                "ending": "The future of creation belongs to those who direct the machines. Hit subscribe for the complete source walkthrough.",
-                "call_to_action": "Subscribe to stay ahead of the AI production revolution and drop a comment below.",
-                "description": "Discover how AI-driven content intelligence and modular video generation are reshaping creator studios in 2026. Full architecture breakdown inside.",
-                "hashtags": ["#AI", "#VideoProduction", "#ContentCreation", "#YouTubeStudio", "#TechTrends"],
-                "seo_keywords": ["ai video generator", "creator intelligence", "trend discovery youtube", "automated script writing", "ffmpeg video rendering"]
-            }
-            content = json.dumps(structured, indent=2)
+            import re
+            # Extract actual topic and language from prompt so fallback NEVER leaks unrelated topics
+            topic_match = re.search(r'^Topic:\s*(.+)$', prompt, re.MULTILINE | re.IGNORECASE)
+            extracted_topic = topic_match.group(1).strip() if topic_match else "Modern Creator Strategy"
+            is_ml = (
+                "malayalam" in prompt.lower()
+                or "ml-in" in prompt.lower()
+                or bool(re.search(r'[\u0D00-\u0D7F]', prompt))
+            )
+
+            if is_ml:
+                structured = {
+                    "title": f"{extracted_topic} — സമ്പൂർണ്ണ വീഡിയോ സ്ക്രിപ്റ്റ്",
+                    "alternative_titles": [
+                        f"{extracted_topic}: അറിയേണ്ട പ്രധാന കാര്യങ്ങൾ",
+                        f"{extracted_topic} — പുതിയ കാഴ്ചപ്പാട്"
+                    ],
+                    "opening_hook": f"{extracted_topic} എന്ന വിഷയത്തെക്കുറിച്ച് നിങ്ങൾ ഇതുവരെ ശ്രദ്ധിക്കാത്ത ഏറ്റവും പ്രധാനപ്പെട്ട കാര്യമാണ് ഈ വീഡിയോയിൽ പറയുന്നത്.",
+                    "introduction": f"നമുക്ക് {extracted_topic} വിശദമായി പരിശോധിക്കാം. തുടക്കം മുതൽ അവസാനം വരെ ശ്രദ്ധയോടെ കാണുക.",
+                    "scenes": [
+                        {
+                            "scene_number": 1,
+                            "narration": f"{extracted_topic} എന്നതിന്റെ തുടക്കം വളരെ രസകരമാണ്. ഇതാണ് ഈ കഥയുടെയും വിഷയത്തിന്റെയും പ്രധാന അടിത്തറ.",
+                            "dialogue": "",
+                            "visual_description": f"Opening establishing scene illustrating {extracted_topic} with clear focal composition and smooth camera push-in.",
+                            "on_screen_text": extracted_topic[:32],
+                            "sound_effects": "Gentle whoosh, soft chime",
+                            "background_music": "Warm engaging ambient underscore",
+                            "transition": "Cut",
+                            "estimated_duration_seconds": 6.0
+                        },
+                        {
+                            "scene_number": 2,
+                            "narration": f"ഇനി {extracted_topic} സംബന്ധിച്ച പ്രധാന വഴിത്തിരിവ് എന്താണെന്ന് നമുക്ക് നോക്കാം. ഓരോ ചെറിയ കാര്യവും ഇവിടെ നിർണ്ണായകമാണ്.",
+                            "dialogue": "",
+                            "visual_description": f"Mid-scene visual progression highlighting the core conflict or key details of {extracted_topic}.",
+                            "on_screen_text": "പ്രധാന വഴിത്തിരിവ്",
+                            "sound_effects": "Subtle tension swell",
+                            "background_music": "Storytelling pulse",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 6.0
+                        },
+                        {
+                            "scene_number": 3,
+                            "narration": f"{extracted_topic} നമ്മളെ പഠിപ്പിക്കുന്ന ഏറ്റവും വലിയ പാഠം കൃത്യമായ തിരിച്ചറിവും ശ്രദ്ധയുമാണ്.",
+                            "dialogue": "",
+                            "visual_description": f"Visual climax and key takeaway card summarizing the core message of {extracted_topic}.",
+                            "on_screen_text": "പ്രധാന സന്ദേശം",
+                            "sound_effects": "Bright accent chime",
+                            "background_music": "Uplifting melodic bed",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 6.0
+                        },
+                        {
+                            "scene_number": 4,
+                            "narration": f"ഈ ആശയം നിത്യജീവിതത്തിലും ചിന്തകളിലും വലിയ മാറ്റങ്ങൾ കൊണ്ടുവരാൻ സഹായിക്കും.",
+                            "dialogue": "",
+                            "visual_description": f"Practical reflection scene showing positive outcome related to {extracted_topic}.",
+                            "on_screen_text": "നിത്യജീവിത പാഠം",
+                            "sound_effects": "Soft paper flip",
+                            "background_music": "Warm acoustic resolve",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 5.5
+                        },
+                        {
+                            "scene_number": 5,
+                            "narration": f"{extracted_topic} കുറിച്ചുള്ള ഈ വീഡിയോ ഇഷ്ടമായെങ്കിൽ ലൈക് ചെയ്യാനും ചാനൽ സബ്സ്ക്രൈബ് ചെയ്യാനും മറക്കരുത്.",
+                            "dialogue": "",
+                            "visual_description": f"Closing presenter card and subscribe callout for {extracted_topic}.",
+                            "on_screen_text": "സബ്സ്ക്രൈബ് ചെയ്യുക",
+                            "sound_effects": "Notification chime",
+                            "background_music": "Clean outro fade",
+                            "transition": "Fade to White",
+                            "estimated_duration_seconds": 5.5
+                        }
+                    ],
+                    "ending": f"{extracted_topic} — കൂടുതൽ നല്ല വീഡിയോകൾക്കായി ഞങ്ങളുടെ ചാനൽ പിന്തുടരുക.",
+                    "call_to_action": "വീഡിയോ ഇഷ്ടമായെങ്കിൽ ലൈക് ചെയ്ത് കമന്റ് രേഖപ്പെടുത്തുക.",
+                    "description": f"{extracted_topic} — പൂർണ്ണമായ മലയാളം വീഡിയോ വിവരണം.",
+                    "hashtags": ["#Malayalam", "#Story", "#CreatorStudio"],
+                    "seo_keywords": [extracted_topic, "malayalam video", "malayalam story"]
+                }
+            else:
+                structured = {
+                    "title": f"{extracted_topic}: Complete Breakdown",
+                    "alternative_titles": [
+                        f"Why {extracted_topic} Matters Right Now",
+                        f"The Real Story Behind {extracted_topic}"
+                    ],
+                    "opening_hook": f"Here is the surprising reality behind {extracted_topic} that most people miss at first glance.",
+                    "introduction": f"Today we break down {extracted_topic} step by step, from the opening premise to the final takeaway.",
+                    "scenes": [
+                        {
+                            "scene_number": 1,
+                            "narration": f"To understand {extracted_topic}, we have to start with the core hook that drives the entire story.",
+                            "dialogue": "",
+                            "visual_description": f"Establishing visual frame introducing {extracted_topic} with clean typography and smooth motion.",
+                            "on_screen_text": extracted_topic[:32].upper(),
+                            "sound_effects": "Clean whoosh, subtle chime",
+                            "background_music": "Modern editorial pulse",
+                            "transition": "Cut",
+                            "estimated_duration_seconds": 5.5
+                        },
+                        {
+                            "scene_number": 2,
+                            "narration": f"As we look closer at {extracted_topic}, the key turning point becomes immediately clear.",
+                            "dialogue": "",
+                            "visual_description": f"Dynamic illustration of the central mechanism and turning point in {extracted_topic}.",
+                            "on_screen_text": "KEY TURNING POINT",
+                            "sound_effects": "Subtle click, rising synth",
+                            "background_music": "Driving storytelling beat",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 5.5
+                        },
+                        {
+                            "scene_number": 3,
+                            "narration": f"This is the central insight of {extracted_topic} that changes how you look at the entire subject.",
+                            "dialogue": "",
+                            "visual_description": f"Focused visual highlight emphasizing the core insight of {extracted_topic}.",
+                            "on_screen_text": "CORE INSIGHT",
+                            "sound_effects": "Accent chime",
+                            "background_music": "Uplifting melodic underscore",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 5.5
+                        },
+                        {
+                            "scene_number": 4,
+                            "narration": f"Applying the lessons from {extracted_topic} leads to sharper decisions and better outcomes.",
+                            "dialogue": "",
+                            "visual_description": f"Practical takeaway visualization for {extracted_topic}.",
+                            "on_screen_text": "PRACTICAL TAKEAWAY",
+                            "sound_effects": "Soft transition sweep",
+                            "background_music": "Warm modern resolve",
+                            "transition": "Cross Dissolve",
+                            "estimated_duration_seconds": 5.0
+                        },
+                        {
+                            "scene_number": 5,
+                            "narration": f"If you enjoyed this breakdown of {extracted_topic}, subscribe and share your thoughts in the comments.",
+                            "dialogue": "",
+                            "visual_description": f"Closing presenter card and subscribe callout for {extracted_topic}.",
+                            "on_screen_text": "SUBSCRIBE & COMMENT",
+                            "sound_effects": "Notification bell chime",
+                            "background_music": "Clean outro fade",
+                            "transition": "Fade to White",
+                            "estimated_duration_seconds": 5.0
+                        }
+                    ],
+                    "ending": f"Thanks for watching this deep dive into {extracted_topic}. Subscribe for more.",
+                    "call_to_action": "Subscribe and comment your thoughts below.",
+                    "description": f"A complete breakdown of {extracted_topic}.",
+                    "hashtags": ["#CreatorStudio", "#DeepDive", "#Explainer"],
+                    "seo_keywords": [extracted_topic.lower(), "explainer", "breakdown"]
+                }
+            content = json.dumps(structured, indent=2, ensure_ascii=False)
 
         elif task == "trend_analysis" or (task == "general" and ("hook" in prompt.lower() or "storytelling" in prompt.lower())):
             structured = {

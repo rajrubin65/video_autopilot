@@ -48,14 +48,17 @@ async def generate_ideas_from_trends(db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="No live trends found to generate ideas from.")
 
     new_ideas = []
+    from app.services.prompt_registry import prompt_registry
     for trend in trends:
-        prompt = (
-            f"Generate an original, viral video concept based on this live trending YouTube video:\n"
-            f"Title: {trend.title}\n"
-            f"Channel: {trend.channel_title}\n"
-            f"Views: {trend.view_count}\n"
-            f"Category: {trend.category}\n"
-            f"Provide an original title, a high-stakes hook, and 3 keyword tags."
+        prompt = prompt_registry.render_prompt(
+            db,
+            "idea_from_trends",
+            {
+                "title": trend.title,
+                "channel_title": trend.channel_title,
+                "view_count": trend.view_count,
+                "category": trend.category,
+            },
         )
         resp = await ai_router.route_llm(prompt, task="idea_generation")
         data = resp.structured_data or {}

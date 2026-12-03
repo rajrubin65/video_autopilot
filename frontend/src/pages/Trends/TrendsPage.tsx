@@ -33,6 +33,7 @@ export const TrendsPage: React.FC = () => {
   const [showImport, setShowImport] = useState(false);
   const [importUrl, setImportUrl] = useState('');
   const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
   const navigate = useNavigate();
@@ -158,15 +159,24 @@ export const TrendsPage: React.FC = () => {
 
   const handleImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!importUrl) return;
+    const cleanedUrl = importUrl.trim();
+    if (!cleanedUrl) return;
     setImporting(true);
+    setImportError(null);
     try {
-      await api.importTrendUrl({ url: importUrl, platform: 'YouTube', category: 'Science & Technology' });
+      const importedTrend = await api.importTrendUrl({
+        url: cleanedUrl,
+        platform: 'YouTube',
+        category: category !== 'All' ? category : 'Science & Technology',
+        region: region !== 'All' ? region : 'US',
+      });
       setImportUrl('');
       setShowImport(false);
-      fetchTrends();
-    } catch (e) {
-      console.error(e);
+      setTrends((prev) => [importedTrend, ...prev.filter((t) => t.id !== importedTrend.id)]);
+      handleOpenAnalysis(importedTrend);
+    } catch (err: any) {
+      console.error(err);
+      setImportError(err?.message || 'Failed to import YouTube URL. Please verify the link is public and try again.');
     } finally {
       setImporting(false);
     }
@@ -548,14 +558,25 @@ export const TrendsPage: React.FC = () => {
                 type="url"
                 required
                 value={importUrl}
-                onChange={(e) => setImportUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=..."
+                onChange={(e) => {
+                  setImportUrl(e.target.value);
+                  if (importError) setImportError(null);
+                }}
+                placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
                 className="w-full bg-[#121212] border border-[#383838] rounded-xl px-3.5 py-2 text-xs text-white placeholder-[#717171] focus:outline-none focus:border-[#FF0000]"
               />
+              {importError && (
+                <div className="rounded-xl bg-[#FF0000]/10 border border-[#FF0000]/40 px-3 py-2 text-[11px] text-[#FF8A8A]">
+                  {importError}
+                </div>
+              )}
               <div className="flex justify-end space-x-2">
                 <button
                   type="button"
-                  onClick={() => setShowImport(false)}
+                  onClick={() => {
+                    setShowImport(false);
+                    setImportError(null);
+                  }}
                   className="yt-btn-secondary text-xs"
                 >
                   Cancel

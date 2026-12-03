@@ -1,12 +1,31 @@
-import React, { useState } from 'react';
-import { Menu, Search, Plus, Bell, Video, Sparkles, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Menu, Search, Plus, Bell, Sparkles, ChevronDown } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 import { useNavigate } from 'react-router-dom';
+import { api } from '../../services/api';
+import { NotificationItem } from '../../types';
 
 export const Header: React.FC = () => {
-  const { toggleSidebar, searchQuery, setSearchQuery, currentChannel, unreadNotifications } = useStudioStore();
+  const { toggleSidebar, searchQuery, setSearchQuery, currentChannel, unreadNotifications, setUnreadNotifications } = useStudioStore();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  const loadNotifications = async () => {
+    try {
+      const list = await api.getNotifications();
+      setNotifications(list);
+      setUnreadNotifications(list.filter((n) => !n.is_read).length);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (showNotifications) {
+      loadNotifications();
+    }
+  }, [showNotifications]);
 
   return (
     <header className="h-14 bg-[#0F0F0F] border-b border-[#282828] flex items-center justify-between px-4 fixed top-0 left-0 right-0 z-50 select-none">
@@ -106,25 +125,41 @@ export const Header: React.FC = () => {
             <div className="absolute right-0 mt-2 w-80 bg-[#1F1F1F] border border-[#3F3F3F] rounded-xl shadow-yt-dropdown py-2 z-50">
               <div className="px-4 py-2 border-b border-[#333333] flex items-center justify-between">
                 <span className="font-semibold text-xs text-white">Studio Notifications</span>
-                <span className="text-[10px] text-[#3EA6FF] cursor-pointer hover:underline">Mark all read</span>
+                <button
+                  onClick={async () => {
+                    await api.markAllNotificationsRead().catch(() => {});
+                    loadNotifications();
+                  }}
+                  className="text-[10px] text-[#3EA6FF] cursor-pointer hover:underline"
+                >
+                  Mark all read
+                </button>
               </div>
-              <div className="divide-y divide-[#2B2B2B] text-xs">
-                <div className="px-4 py-3 hover:bg-[#282828] cursor-pointer">
-                  <div className="flex items-center space-x-1 text-[#2BA640] font-medium text-[11px]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#2BA640]"></span>
-                    <span>Trend Velocity Alert</span>
-                  </div>
-                  <p className="text-[#E0E0E0] mt-0.5">'I Built an Autonomous AI Studio' reached 94.2 virality score.</p>
-                  <span className="text-[10px] text-[#717171]">12 mins ago</span>
-                </div>
-                <div className="px-4 py-3 hover:bg-[#282828] cursor-pointer">
-                  <div className="flex items-center space-x-1 text-[#3EA6FF] font-medium text-[11px]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#3EA6FF]"></span>
-                    <span>System Ready</span>
-                  </div>
-                  <p className="text-[#E0E0E0] mt-0.5">FFmpeg 9.0 Composition & Audio Engine fully initialized.</p>
-                  <span className="text-[10px] text-[#717171]">Just now</span>
-                </div>
+              <div className="divide-y divide-[#2B2B2B] text-xs max-h-80 overflow-y-auto">
+                {notifications.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-[#AAAAAA]">No notifications yet.</div>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={async () => {
+                        await api.markNotificationRead(n.id).catch(() => {});
+                        setShowNotifications(false);
+                        const target =
+                          n.metadata_json?.target_path ||
+                          (n.metadata_json?.pipeline_id ? '/pipelines' : '/videos');
+                        navigate(target);
+                      }}
+                      className={`px-4 py-3 hover:bg-[#282828] cursor-pointer ${!n.is_read ? 'bg-[#252525]' : ''}`}
+                    >
+                      <div className="flex items-center space-x-1.5 font-medium text-[11px] text-[#3EA6FF]">
+                        <span className={`w-1.5 h-1.5 rounded-full ${!n.is_read ? 'bg-[#FF4E45]' : 'bg-[#2BA640]'}`} />
+                        <span>{n.title}</span>
+                      </div>
+                      <p className="text-[#E0E0E0] mt-0.5">{n.message}</p>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}

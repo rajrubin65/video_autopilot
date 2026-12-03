@@ -149,12 +149,16 @@ class PromptProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "prompt_profiles"
 
     channel_id = Column(String(36), ForeignKey("channels.id"), nullable=True)
+    prompt_key = Column(String(120), unique=True, nullable=True, index=True)
     name = Column(String(255), nullable=False)
-    category = Column(String(100), nullable=False)  # trend_analysis, script_gen, prompt_refinement, image_gen, scene_gen, seo
+    category = Column(String(100), nullable=False)
+    description = Column(Text, nullable=True)
     template = Column(Text, nullable=False)
+    default_template = Column(Text, nullable=True)
     variables = Column(JSON, default=list)  # list of variable names e.g. ["title", "niche"]
     examples = Column(JSON, default=list)
     is_default = Column(Boolean, default=False)
+    is_active = Column(Boolean, default=True)
     version = Column(Integer, default=1)
 
     versions = relationship("PromptVersion", back_populates="profile", cascade="all, delete-orphan")
@@ -200,6 +204,7 @@ class Script(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     hashtags = Column(JSON, default=list)
     seo_keywords = Column(JSON, default=list)
     fact_check_notes = Column(JSON, default=list)
+    master_theme = Column(JSON, nullable=True)
     status = Column(String(50), default="DRAFT")  # DRAFT, APPROVED, REJECTED, CONVERTED_TO_VIDEO
     
     channel = relationship("Channel", back_populates="scripts")
@@ -228,6 +233,9 @@ class ScriptScene(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     narration = Column(Text, nullable=True)
     dialogue = Column(Text, nullable=True)
     visual_description = Column(Text, nullable=True)
+    environment = Column(Text, nullable=True)
+    action = Column(Text, nullable=True)
+    camera_movement = Column(String(255), nullable=True)
     on_screen_text = Column(String(500), nullable=True)
     sound_effects = Column(String(255), nullable=True)
     background_music = Column(String(255), nullable=True)
@@ -247,7 +255,10 @@ class VideoProject(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     workflow_type = Column(String(50), default="SCRIPT_TO_VIDEO")  # SCRIPT_TO_VIDEO, PROMPT_TO_VIDEO
     aspect_ratio = Column(String(20), default="16:9")  # 16:9, 9:16, 1:1
     resolution = Column(String(20), default="1080p")  # 720p, 1080p, 4K
-    style_preset = Column(String(100), default="Cinematic")
+    style_preset = Column(String(100), default="stick-explainer")
+    master_theme = Column(JSON, nullable=True)
+    language = Column(String(20), default="en")
+    voice_id = Column(String(100), nullable=True)
     fps = Column(Integer, default=30)
     status = Column(String(50), default="DRAFT")  # DRAFT, GENERATING, READY_FOR_REVIEW, APPROVED, COMPLETED
     
@@ -274,6 +285,9 @@ class VideoScene(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     dialogue = Column(Text, nullable=True)
     visual_prompt = Column(Text, nullable=False)
     refined_prompt = Column(Text, nullable=True)
+    environment = Column(Text, nullable=True)
+    action = Column(Text, nullable=True)
+    camera_movement = Column(String(255), nullable=True)
     
     reference_image_url = Column(String(1000), nullable=True)
     generated_video_url = Column(String(1000), nullable=True)
@@ -435,3 +449,62 @@ class AnalyticsSnapshot(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     shares = Column(Integer, default=0)
     retention_rate = Column(Float, default=0.0)
     snapshot_time = Column(DateTime, default=datetime.utcnow)
+
+
+class PlatformConnection(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "platform_connections"
+
+    platform = Column(String(50), nullable=False)  # YouTube, Instagram
+    account_name = Column(String(255), nullable=False)
+    credentials_json = Column(JSON, default=dict)
+    is_active = Column(Boolean, default=True)
+    last_verified_at = Column(DateTime, nullable=True)
+
+
+class VideoPipeline(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "video_pipelines"
+
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    channel_id = Column(String(36), ForeignKey("channels.id"), nullable=True)
+    is_enabled = Column(Boolean, default=True)
+
+    # Schedule configuration
+    schedule_type = Column(String(50), default="MANUAL")  # MANUAL, INTERVAL, CRON
+    cron_expression = Column(String(100), nullable=True)  # e.g. "0 9 * * *"
+    interval_minutes = Column(Integer, nullable=True)  # e.g. 1440
+    last_run_at = Column(DateTime, nullable=True)
+    next_run_at = Column(DateTime, nullable=True)
+
+    # Pipeline flow configurations
+    data_criteria = Column(JSON, default=dict)  # query, sources, max_items, recency_hours
+    script_config = Column(JSON, default=dict)  # video_format, target_duration, language, tone, style_preset, voice_id, custom_instructions
+    approval_mode = Column(String(50), default="HIL")  # HIL, AUTO_APPROVE
+    publish_targets = Column(JSON, default=list)  # [{platform, connection_id, privacy_status}]
+
+    runs = relationship("PipelineRun", back_populates="pipeline", order_by="PipelineRun.created_at.desc()", cascade="all, delete-orphan")
+
+
+class PipelineRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "pipeline_runs"
+
+    pipeline_id = Column(String(36), ForeignKey("video_pipelines.id"), nullable=False, index=True)
+    trigger_type = Column(String(50), default="MANUAL")  # MANUAL, SCHEDULED
+    status = Column(String(50), default="PENDING", index=True)  # PENDING, FETCHING_DATA, GENERATING_SCRIPT, GENERATING_VIDEO, AWAITING_APPROVAL, PUBLISHING, COMPLETED, REJECTED, FAILED
+
+    fetched_items = Column(JSON, default=list)
+    topic_summary = Column(Text, nullable=True)
+    script_id = Column(String(36), ForeignKey("scripts.id"), nullable=True)
+    video_project_id = Column(String(36), ForeignKey("video_projects.id"), nullable=True)
+
+    generated_title = Column(String(500), nullable=True)
+    generated_description = Column(Text, nullable=True)
+    generated_hashtags = Column(JSON, default=list)
+
+    publish_results = Column(JSON, default=list)  # [{platform, status, external_video_id, published_url, error}]
+    logs = Column(JSON, default=list)  # [{timestamp, step, message}]
+    error_message = Column(Text, nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+    pipeline = relationship("VideoPipeline", back_populates="runs")

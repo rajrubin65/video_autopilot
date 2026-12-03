@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard, Flame, Lightbulb, FileText, Video,
   Film, Users, CalendarClock, Send, BarChart3,
-  Cpu, BookOpen, Settings, ExternalLink, ShieldCheck
+  Cpu, BookOpen, Settings, ExternalLink, ShieldCheck, Workflow
 } from 'lucide-react';
 import { useStudioStore } from '../../store/useStudioStore';
 
@@ -16,6 +16,8 @@ export const Sidebar: React.FC = () => {
     { label: 'Content Ideas', path: '/ideas', icon: Lightbulb },
     { label: 'Script Generation Lab', path: '/scripts', icon: FileText },
     { label: 'Video Generation Lab', path: '/video-lab', icon: Video, badge: 'AI' },
+    { label: 'Video Pipeline', path: '/pipelines', icon: Workflow, badge: 'AUTO' },
+    { label: 'Generated Videos', path: '/videos', icon: Film },
     { label: 'Video Editor', path: '/editor', icon: Film },
     { label: 'Character & Assets', path: '/assets', icon: Users },
   ];

@@ -39,4 +39,20 @@ def create_rule(name: str, trigger_event: str, db: Session = Depends(get_db)):
 
 @router.get("/notifications")
 def get_notifications(db: Session = Depends(get_db)):
-    return db.query(NotificationRecord).order_by(NotificationRecord.created_at.desc()).limit(20).all()
+    return db.query(NotificationRecord).order_by(NotificationRecord.created_at.desc()).limit(25).all()
+
+
+@router.post("/notifications/{notification_id}/read")
+def mark_notification_read(notification_id: str, db: Session = Depends(get_db)):
+    rec = db.query(NotificationRecord).filter(NotificationRecord.id == notification_id).first()
+    if rec:
+        rec.is_read = True
+        db.commit()
+    return {"ok": True, "id": notification_id}
+
+
+@router.post("/notifications/read-all")
+def mark_all_notifications_read(db: Session = Depends(get_db)):
+    db.query(NotificationRecord).filter(NotificationRecord.is_read == False).update({"is_read": True}, synchronize_session=False)
+    db.commit()
+    return {"ok": True}
